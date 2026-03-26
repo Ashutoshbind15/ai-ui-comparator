@@ -17,6 +17,7 @@ router.get("/prompts", async (req, res) => {
       data: promptList,
     });
   } catch (error) {
+    console.log(error);
     const errorMessage =
       error instanceof Error ? error.message : "Unknown error";
     res.status(500).json({ success: false, error: errorMessage });

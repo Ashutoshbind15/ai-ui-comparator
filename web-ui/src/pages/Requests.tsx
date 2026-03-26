@@ -40,8 +40,13 @@ import { toast } from "sonner";
 
 const CUSTOM_PROMPT_ID = "__custom__";
 
+type Model = {
+  modelId: string;
+  providerId: string;
+};
+
 export default function Requests() {
-  const [selectedModels, setSelectedModels] = useState<string[]>([]);
+  const [selectedModels, setSelectedModels] = useState<Model[]>([]);
   const [selectedPromptId, setSelectedPromptId] = useState<string>("");
   const [customPromptTitle, setCustomPromptTitle] = useState("");
   const [customPromptText, setCustomPromptText] = useState("");
@@ -84,10 +89,33 @@ export default function Requests() {
     ? customPromptText
     : selectedPrompt?.description || "";
 
-  const toggleModel = (id: string) => {
-    setSelectedModels((prev) =>
-      prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id],
-    );
+  const toggleModel = (id: string, providerId: string) => {
+    // setSelectedModels((prev) =>
+    //   prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id],
+    // );
+
+    setSelectedModels((prev) => {
+      let isSelected = false;
+      for (const mod of prev) {
+        if (mod.providerId === providerId && mod.modelId === id)
+          isSelected = true;
+      }
+
+      if (isSelected) {
+        return prev.filter((mod) => {
+          if (mod.modelId === id && mod.providerId === providerId) return false;
+          return true;
+        });
+      } else {
+        return [
+          ...prev,
+          {
+            modelId: id,
+            providerId: providerId,
+          },
+        ];
+      }
+    });
   };
 
   // Separate function to save custom prompt
@@ -167,11 +195,10 @@ export default function Requests() {
     if (selectedModels.length === 0 || !currentPromptText.trim()) return;
 
     const modelConfigs = selectedModels
-      .map((id) => {
-        const model = availableModels.find((m: ModelConfig) => m.id === id);
+      .map((model) => {
         return {
-          id,
-          providerId: model?.providerId || "",
+          id: model.modelId,
+          providerId: model.providerId,
         };
       })
       .filter((config) => config.providerId);
@@ -436,11 +463,15 @@ export default function Requests() {
             ) : (
               <div className="flex flex-wrap gap-2">
                 {availableModels.map((model: ModelConfig) => {
-                  const isSelected = selectedModels.includes(model.id);
+                  const isSelected = selectedModels.find(
+                    (mod) =>
+                      mod.modelId === model.id &&
+                      mod.providerId === model.providerId,
+                  );
                   return (
                     <button
-                      key={model.id}
-                      onClick={() => toggleModel(model.id)}
+                      key={`${model.id}-${model.providerId}`}
+                      onClick={() => toggleModel(model.id, model.providerId)}
                       disabled={isSubmitting}
                       className={`
                         inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm
