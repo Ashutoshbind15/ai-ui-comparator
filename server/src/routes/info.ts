@@ -1,12 +1,12 @@
 import { Router } from "express";
 import { getProviders } from "../utils";
-import { client } from "../client";
+import { opencodeClient } from "../lib";
 import { getAvailablePorts, getUsedPorts } from "../data/access";
 
 const router: Router = Router();
 
 router.get("/modelconfigs", async (req, res) => {
-  const providersData = await getProviders(client);
+  const providersData = await getProviders(opencodeClient);
   if (!providersData) {
     return res
       .status(500)

@@ -1,5 +1,4 @@
 import { Link, useLocation } from "react-router";
-import { SettingsModal } from "@/components/settings-modal";
 import { cn } from "@/lib/utils";
 
 const Navbar = () => {
@@ -37,14 +36,6 @@ const Navbar = () => {
               </Link>
             ))}
           </nav>
-        </div>
-        <div className="flex flex-1 items-center justify-between space-x-2 md:justify-end">
-          <div className="w-full flex-1 md:w-auto md:flex-none">
-            {/* Placeholder for search if needed */}
-          </div>
-          <div className="flex items-center">
-            <SettingsModal />
-          </div>
         </div>
       </div>
     </header>

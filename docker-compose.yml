@@ -24,16 +24,19 @@ services:
     volumes:
       - redis_data:/data
 
-  coderunner:
-    build:
-      context: ./images/coderunner
-    container_name: ai-ui-battle-coderunner
-    env_file:
-      - .env
-    ports:
-      - "5173:5173"
-    depends_on:
-      - redis
+  # add when stable
+
+  # coderunner:
+  #   build:
+  #     context: ./images/coderunner
+  #   container_name: ai-ui-battle-coderunner
+  #   env_file:
+  #     - .env
+  #   ports:
+  #     - "5173:5173"
+  #   depends_on:
+  #     - redis
+  #
 
 volumes:
   postgres_data:

@@ -6,7 +6,7 @@ import {
   startDevServer,
   stopDevServer,
 } from "../utils";
-import { client } from "../client";
+import { opencodeClient } from "../lib";
 import {
   createTurn,
   updateSessionStatus,
@@ -45,7 +45,10 @@ async function runAgentSessionWithDevServer(
     await configureSubDirectory(`tmp/${subDirectory}`);
 
     // Step 2: Create opencode session
-    const opencodeSession = await createOpencodeSession(client, codePath);
+    const opencodeSession = await createOpencodeSession(
+      opencodeClient,
+      codePath,
+    );
     if (opencodeSession.error) {
       await updateSessionStatus(
         sessionId,
@@ -67,7 +70,7 @@ async function runAgentSessionWithDevServer(
 
     // Step 5: Run the prompt
     await prompt(
-      client,
+      opencodeClient,
       opencodeSession.data.id,
       sessionId,
       message,
