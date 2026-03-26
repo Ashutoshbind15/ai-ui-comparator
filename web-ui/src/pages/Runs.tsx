@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { motion } from "motion/react";
+import { motion, AnimatePresence } from "motion/react";
 import {
   Maximize2,
   Minimize2,
@@ -35,6 +35,7 @@ import {
   type Session,
   type BatchWithoutSessions,
 } from "@/hooks/queries";
+import { useSessionEvents } from "@/hooks/useSessionEvents";
 
 // Status badge component
 function SessionStatusBadge({ status }: { status: Session["status"] }) {
@@ -135,6 +136,10 @@ function SessionCard({
   const runSession = useRunSession();
   const startDev = useStartDevServer();
   const stopDev = useStopDevServer();
+  const { currentStep } = useSessionEvents(
+    session.id,
+    session.status === "prompting",
+  );
 
   const isDevRunning = session.devServerStatus === "running";
   const isDevStarting = session.devServerStatus === "starting";
@@ -296,6 +301,20 @@ function SessionCard({
                     <Lightbulb className="w-8 h-8 mx-auto mb-3 text-yellow-500" />
                   </motion.div>
                   <p className="text-sm">AI is coding...</p>
+                  <AnimatePresence mode="wait">
+                    {currentStep && (
+                      <motion.p
+                        key={currentStep}
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.2 }}
+                        className="text-xs text-muted-foreground mt-2"
+                      >
+                        {currentStep}
+                      </motion.p>
+                    )}
+                  </AnimatePresence>
                 </>
               )}
               {session.status === "completed" &&

@@ -17,6 +17,7 @@ import {
   getRunningSessions,
   getBatchById,
 } from "../data/access";
+import { sessionEventManager } from "../events";
 
 const router: Router = Router();
 
@@ -68,21 +69,29 @@ async function runAgentSessionWithDevServer(
     await createTurn(sessionId, currentTime);
     await updateSessionStatus(sessionId, "prompting");
 
-    // Step 5: Run the prompt
-    await prompt(
-      opencodeClient,
-      opencodeSession.data.id,
-      sessionId,
-      message,
-      modelConfig.id,
-      modelConfig.providerId,
-      codePath,
-    );
+    // Step 5: Start event listener before prompting so SSE clients get events
+    sessionEventManager.startListening(sessionId, codePath);
 
-    // Step 6: Mark session as completed
+    // Step 6: Run the prompt
+    try {
+      await prompt(
+        opencodeClient,
+        opencodeSession.data.id,
+        sessionId,
+        message,
+        modelConfig.id,
+        modelConfig.providerId,
+        codePath,
+      );
+    } finally {
+      // Always stop the event listener when prompting ends
+      sessionEventManager.stopListening(sessionId);
+    }
+
+    // Step 7: Mark session as completed
     await updateSessionStatus(sessionId, "completed");
 
-    // Step 7: Start dev server
+    // Step 8: Start dev server
     const devServerResult = await startDevServer(sessionId, codePath, port);
     if (!devServerResult.success) {
       console.error(
