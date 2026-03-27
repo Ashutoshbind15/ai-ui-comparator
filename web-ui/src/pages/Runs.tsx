@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
 import {
   Maximize2,
   Minimize2,
@@ -14,6 +14,16 @@ import {
   Zap,
   Lightbulb,
   Trash2,
+  Brain,
+  Sparkles,
+  Wrench,
+  PlayCircle,
+  ListTodo,
+  FileEdit,
+  Terminal,
+  MessageSquare,
+  Coffee,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -46,7 +56,11 @@ import {
   type Session,
   type BatchWithoutSessions,
 } from "@/hooks/queries";
-import { useSessionEvents } from "@/hooks/useSessionEvents";
+import {
+  useSessionEvents,
+  type ProgressStep,
+} from "@/hooks/useSessionEvents";
+import { cn } from "@/lib/utils";
 
 // Status badge component
 function SessionStatusBadge({ status }: { status: Session["status"] }) {
@@ -132,6 +146,177 @@ function DevServerStatusBadge({
   );
 }
 
+type ProgressVisual = {
+  Icon: LucideIcon;
+  label: string;
+  row: string;
+  iconBox: string;
+  labelClass: string;
+  textClass: string;
+};
+
+function progressStepVisual(kind: string, message: string): ProgressVisual {
+  const lower = message.toLowerCase();
+  if (kind === "status") {
+    if (lower.includes("idle")) {
+      return {
+        Icon: Coffee,
+        label: "Idle",
+        row: "border-slate-200/90 bg-slate-50/90 dark:border-slate-700 dark:bg-slate-950/40",
+        iconBox:
+          "bg-slate-200/90 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
+        labelClass: "text-slate-600 dark:text-slate-400",
+        textClass: "text-slate-800 dark:text-slate-200",
+      };
+    }
+    if (lower.includes("retry")) {
+      return {
+        Icon: RefreshCw,
+        label: "Retry",
+        row: "border-amber-200/90 bg-amber-50/90 dark:border-amber-900/60 dark:bg-amber-950/35",
+        iconBox:
+          "bg-amber-200/90 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100",
+        labelClass: "text-amber-800 dark:text-amber-200/90",
+        textClass: "text-amber-950 dark:text-amber-50",
+      };
+    }
+    return {
+      Icon: Brain,
+      label: "Thinking",
+      row: "border-violet-200/90 bg-violet-50/90 dark:border-violet-900/55 dark:bg-violet-950/35",
+      iconBox:
+        "bg-violet-200/90 text-violet-800 dark:bg-violet-900/55 dark:text-violet-100",
+      labelClass: "text-violet-800 dark:text-violet-200/90",
+      textClass: "text-violet-950 dark:text-violet-50",
+    };
+  }
+  switch (kind) {
+    case "assistant":
+      return {
+        Icon: Sparkles,
+        label: "Writing",
+        row: "border-sky-200/90 bg-sky-50/90 dark:border-sky-900/55 dark:bg-sky-950/35",
+        iconBox:
+          "bg-sky-200/90 text-sky-800 dark:bg-sky-900/55 dark:text-sky-100",
+        labelClass: "text-sky-800 dark:text-sky-200/90",
+        textClass: "text-sky-950 dark:text-sky-50",
+      };
+    case "tool":
+      return {
+        Icon: Wrench,
+        label: "Tool",
+        row: "border-fuchsia-200/90 bg-fuchsia-50/90 dark:border-fuchsia-900/50 dark:bg-fuchsia-950/30",
+        iconBox:
+          "bg-fuchsia-200/90 text-fuchsia-800 dark:bg-fuchsia-900/50 dark:text-fuchsia-100",
+        labelClass: "text-fuchsia-800 dark:text-fuchsia-200/90",
+        textClass: "text-fuchsia-950 dark:text-fuchsia-50",
+      };
+    case "command":
+      return {
+        Icon: PlayCircle,
+        label: "Command",
+        row: "border-orange-200/90 bg-orange-50/90 dark:border-orange-900/50 dark:bg-orange-950/35",
+        iconBox:
+          "bg-orange-200/90 text-orange-800 dark:bg-orange-900/50 dark:text-orange-100",
+        labelClass: "text-orange-800 dark:text-orange-200/90",
+        textClass: "text-orange-950 dark:text-orange-50",
+      };
+    case "todos":
+      return {
+        Icon: ListTodo,
+        label: "Tasks",
+        row: "border-zinc-200/90 bg-zinc-50/90 dark:border-zinc-700 dark:bg-zinc-950/40",
+        iconBox:
+          "bg-zinc-200/90 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100",
+        labelClass: "text-zinc-600 dark:text-zinc-400",
+        textClass: "text-zinc-900 dark:text-zinc-100",
+      };
+    case "error":
+      return {
+        Icon: AlertCircle,
+        label: "Error",
+        row: "border-red-200/90 bg-red-50/90 dark:border-red-900/55 dark:bg-red-950/40",
+        iconBox:
+          "bg-red-200/90 text-red-800 dark:bg-red-900/55 dark:text-red-100",
+        labelClass: "text-red-800 dark:text-red-200/90",
+        textClass: "text-red-950 dark:text-red-50",
+      };
+    case "file":
+      return {
+        Icon: FileEdit,
+        label: "File",
+        row: "border-emerald-200/90 bg-emerald-50/90 dark:border-emerald-900/50 dark:bg-emerald-950/35",
+        iconBox:
+          "bg-emerald-200/90 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-100",
+        labelClass: "text-emerald-800 dark:text-emerald-200/90",
+        textClass: "text-emerald-950 dark:text-emerald-50",
+      };
+    case "terminal":
+      return {
+        Icon: Terminal,
+        label: "Terminal",
+        row: "border-cyan-200/90 bg-cyan-50/90 dark:border-cyan-900/50 dark:bg-cyan-950/35",
+        iconBox:
+          "bg-cyan-200/90 text-cyan-800 dark:bg-cyan-900/50 dark:text-cyan-100",
+        labelClass: "text-cyan-800 dark:text-cyan-200/90",
+        textClass: "text-cyan-950 dark:text-cyan-50",
+      };
+    default:
+      return {
+        Icon: MessageSquare,
+        label: "Activity",
+        row: "border-border bg-muted/40",
+        iconBox: "bg-muted text-muted-foreground",
+        labelClass: "text-muted-foreground",
+        textClass: "text-foreground",
+      };
+  }
+}
+
+function ProgressStepRow({ step }: { step: ProgressStep }) {
+  const v = progressStepVisual(step.kind, step.message);
+  const Icon = v.Icon;
+  return (
+    <motion.li
+      layout
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.18 }}
+      className="w-full"
+    >
+      <div
+        className={cn(
+          "flex w-full gap-3 rounded-xl border px-3 py-3.5 shadow-sm",
+          v.row,
+        )}
+      >
+        <div
+          className={cn(
+            "flex size-9 shrink-0 items-center justify-center rounded-lg",
+            v.iconBox,
+          )}
+          aria-hidden
+        >
+          <Icon className="size-4" strokeWidth={2} />
+        </div>
+        <div className="min-w-0 flex-1 space-y-1">
+          <div
+            className={cn(
+              "text-[10px] font-semibold uppercase tracking-wide",
+              v.labelClass,
+            )}
+          >
+            {v.label}
+          </div>
+          <p className={cn("text-sm leading-relaxed wrap-break-word", v.textClass)}>
+            {step.message}
+          </p>
+        </div>
+      </div>
+    </motion.li>
+  );
+}
+
 // Session card component
 function SessionCard({
   session,
@@ -151,7 +336,7 @@ function SessionCard({
   const runSession = useRunSession();
   const startDev = useStartDevServer();
   const stopDev = useStopDevServer();
-  const { currentStep } = useSessionEvents(
+  const { progressSteps } = useSessionEvents(
     session.id,
     session.status === "prompting",
   );
@@ -305,7 +490,7 @@ function SessionCard({
       </div>
 
       {/* Content */}
-      <div className="flex-1 bg-white relative group">
+      <div className="relative min-h-0 flex-1 bg-white group">
         {isDevRunning && session.port ? (
           <iframe
             src={`http://localhost:${session.port}`}
@@ -314,43 +499,53 @@ function SessionCard({
             sandbox="allow-same-origin allow-scripts allow-popups allow-forms"
           />
         ) : (
-          <div className="flex items-center justify-center h-full text-muted-foreground">
-            <div className="text-center p-8">
+          <div
+            className={cn(
+              "h-full min-h-0 w-full",
+              session.status === "prompting" && progressSteps.length > 0
+                ? "flex flex-col text-foreground"
+                : "flex items-center justify-center text-muted-foreground",
+            )}
+          >
+            <div
+              className={cn(
+                session.status === "prompting" && progressSteps.length > 0
+                  ? "flex min-h-0 flex-1 flex-col"
+                  : "p-8 text-center",
+              )}
+            >
               {session.status === "setup_pending" && (
                 <>
                   <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin text-muted-foreground/50" />
                   <p className="text-sm">Setting up environment...</p>
                 </>
               )}
-              {session.status === "prompting" && (
-                <>
-                  <motion.div
-                    animate={{ y: [0, -10, 0], opacity: [1, 0.8, 1] }}
-                    transition={{
-                      duration: 2,
-                      repeat: Infinity,
-                      ease: "easeInOut",
-                    }}
+              {session.status === "prompting" &&
+                (progressSteps.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center">
+                    <motion.div
+                      animate={{ y: [0, -10, 0], opacity: [1, 0.8, 1] }}
+                      transition={{
+                        duration: 2,
+                        repeat: Infinity,
+                        ease: "easeInOut",
+                      }}
+                    >
+                      <Lightbulb className="w-8 h-8 mx-auto mb-3 text-yellow-500" />
+                    </motion.div>
+                    <p className="text-sm">AI is coding...</p>
+                  </div>
+                ) : (
+                  <ul
+                    className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden px-4 py-4"
+                    aria-live="polite"
+                    aria-label="Agent progress"
                   >
-                    <Lightbulb className="w-8 h-8 mx-auto mb-3 text-yellow-500" />
-                  </motion.div>
-                  <p className="text-sm">AI is coding...</p>
-                  <AnimatePresence mode="wait">
-                    {currentStep && (
-                      <motion.p
-                        key={currentStep}
-                        initial={{ opacity: 0, y: 4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -4 }}
-                        transition={{ duration: 0.2 }}
-                        className="text-xs text-muted-foreground mt-2"
-                      >
-                        {currentStep}
-                      </motion.p>
-                    )}
-                  </AnimatePresence>
-                </>
-              )}
+                    {progressSteps.map((step, i) => (
+                      <ProgressStepRow key={i} step={step} />
+                    ))}
+                  </ul>
+                ))}
               {session.status === "completed" &&
                 session.devServerStatus === "stopped" && (
                   <>
