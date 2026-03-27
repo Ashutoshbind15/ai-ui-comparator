@@ -1,74 +1,49 @@
 import { Button } from "@/components/ui/button";
 import { Link } from "react-router";
-import { Zap, Layout, Bot } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { motion } from "motion/react";
 
 function App() {
   return (
-    <div className="flex flex-col min-h-[calc(100vh-4rem)]">
-      <section className="flex-1 flex flex-col items-center justify-center space-y-10 py-24 text-center md:py-32 lg:py-40 overflow-hidden relative">
-        {/* Background gradients/blobs */}
-        <div className="absolute inset-0 -z-10 overflow-hidden">
-          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[500px] bg-primary/20 rounded-[100%] blur-[100px] opacity-50 animate-pulse" />
-        </div>
+    <div className="flex flex-col min-h-[calc(100vh-3.5rem)]">
+      <section className="flex-1 flex flex-col items-center justify-center">
+        <div className="px-6 max-w-2xl text-center space-y-8">
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, ease: "easeOut" }}
+            className="space-y-4"
+          >
+            <h1 className="text-5xl sm:text-6xl md:text-7xl font-bold tracking-tight leading-[1.08]">
+              <span className="text-primary">AI UI</span> Comparator
+            </h1>
+            <p className="text-muted-foreground text-lg max-w-md mx-auto leading-relaxed">
+              Same prompt, multiple models, side-by-side results.
+            </p>
+          </motion.div>
 
-        <div className="container px-4 md:px-6 relative z-10 flex flex-col items-center gap-6">
-          <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl md:text-6xl lg:text-7xl max-w-3xl">
-            Compare AI Agent <span className="text-primary">Capabilities</span>
-          </h1>
-          <p className="mx-auto max-w-[700px] text-muted-foreground md:text-xl">
-            Evaluate multiple LLM coding agents side-by-side. Run the same
-            prompt, visualize the results, and analyze differences in real-time.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-4 min-w-[200px]">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.5, delay: 0.3 }}
+            className="flex flex-col sm:flex-row gap-3 justify-center"
+          >
             <Link to="/requests">
-              <Button size="lg" className="w-full sm:w-auto text-lg h-12 px-8">
-                Start Evaluation
+              <Button size="lg" className="text-base h-11 px-8 gap-2">
+                New Evaluation
+                <ArrowRight className="w-4 h-4" />
               </Button>
             </Link>
             <Link to="/runs">
               <Button
                 variant="outline"
                 size="lg"
-                className="w-full sm:w-auto text-lg h-12 px-8"
+                className="text-base h-11 px-8"
               >
-                View Comparison
+                View Results
               </Button>
             </Link>
-          </div>
-        </div>
-      </section>
-
-      <section className="py-12 md:py-24 lg:py-32 border-t bg-muted/40">
-        <div className="container mx-auto grid grid-cols-1 gap-8 md:grid-cols-3 text-center px-4">
-          <div className="flex flex-col items-center space-y-4 p-6 rounded-xl bg-card shadow-sm hover:shadow-md transition-all">
-            <div className="p-3 rounded-full bg-primary/10 text-primary">
-              <Zap className="w-6 h-6" />
-            </div>
-            <h3 className="text-xl font-bold">Fast Execution</h3>
-            <p className="text-muted-foreground">
-              Scaffold and run multiple agents concurrently.
-            </p>
-          </div>
-          <div className="flex flex-col items-center space-y-4 p-6 rounded-xl bg-card shadow-sm hover:shadow-md transition-all">
-            <div className="p-3 rounded-full bg-primary/10 text-primary">
-              <Layout className="w-6 h-6" />
-            </div>
-            <h3 className="text-xl font-bold">Side-by-Side Comparison</h3>
-            <p className="text-muted-foreground">
-              View generated UIs in real-time iframes. Spot the differences and
-              nuances instantly.
-            </p>
-          </div>
-          <div className="flex flex-col items-center space-y-4 p-6 rounded-xl bg-card shadow-sm hover:shadow-md transition-all">
-            <div className="p-3 rounded-full bg-primary/10 text-primary">
-              <Bot className="w-6 h-6" />
-            </div>
-            <h3 className="text-xl font-bold">Model Agnostic</h3>
-            <p className="text-muted-foreground">
-              Bring your own models. Configure providers and let them compete on
-              the same prompt.
-            </p>
-          </div>
+          </motion.div>
         </div>
       </section>
     </div>

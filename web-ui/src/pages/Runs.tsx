@@ -136,7 +136,7 @@ function DevServerStatusBadge({
   return (
     <Badge
       variant={config.variant}
-      className={`gap-1 ${status === "running" ? "bg-green-600 hover:bg-green-700" : ""}`}
+      className={`gap-1 ${status === "running" ? "bg-primary text-primary-foreground hover:bg-primary/90" : ""}`}
     >
       <Icon
         className={`w-3 h-3 ${status === "starting" ? "animate-spin" : ""}`}
@@ -146,169 +146,91 @@ function DevServerStatusBadge({
   );
 }
 
-type ProgressVisual = {
+type StepVisual = {
   Icon: LucideIcon;
   label: string;
-  row: string;
-  iconBox: string;
-  labelClass: string;
-  textClass: string;
+  accent: "muted" | "highlight" | "destructive";
 };
 
-function progressStepVisual(kind: string, message: string): ProgressVisual {
+function stepVisual(kind: string, message: string): StepVisual {
   const lower = message.toLowerCase();
   if (kind === "status") {
-    if (lower.includes("idle")) {
-      return {
-        Icon: Coffee,
-        label: "Idle",
-        row: "border-slate-200/90 bg-slate-50/90 dark:border-slate-700 dark:bg-slate-950/40",
-        iconBox:
-          "bg-slate-200/90 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
-        labelClass: "text-slate-600 dark:text-slate-400",
-        textClass: "text-slate-800 dark:text-slate-200",
-      };
-    }
-    if (lower.includes("retry")) {
-      return {
-        Icon: RefreshCw,
-        label: "Retry",
-        row: "border-amber-200/90 bg-amber-50/90 dark:border-amber-900/60 dark:bg-amber-950/35",
-        iconBox:
-          "bg-amber-200/90 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100",
-        labelClass: "text-amber-800 dark:text-amber-200/90",
-        textClass: "text-amber-950 dark:text-amber-50",
-      };
-    }
-    return {
-      Icon: Brain,
-      label: "Thinking",
-      row: "border-violet-200/90 bg-violet-50/90 dark:border-violet-900/55 dark:bg-violet-950/35",
-      iconBox:
-        "bg-violet-200/90 text-violet-800 dark:bg-violet-900/55 dark:text-violet-100",
-      labelClass: "text-violet-800 dark:text-violet-200/90",
-      textClass: "text-violet-950 dark:text-violet-50",
-    };
+    if (lower.includes("idle"))
+      return { Icon: Coffee, label: "Idle", accent: "muted" };
+    if (lower.includes("retry"))
+      return { Icon: RefreshCw, label: "Retry", accent: "muted" };
+    return { Icon: Brain, label: "Thinking", accent: "muted" };
   }
   switch (kind) {
     case "assistant":
-      return {
-        Icon: Sparkles,
-        label: "Writing",
-        row: "border-sky-200/90 bg-sky-50/90 dark:border-sky-900/55 dark:bg-sky-950/35",
-        iconBox:
-          "bg-sky-200/90 text-sky-800 dark:bg-sky-900/55 dark:text-sky-100",
-        labelClass: "text-sky-800 dark:text-sky-200/90",
-        textClass: "text-sky-950 dark:text-sky-50",
-      };
+      return { Icon: Sparkles, label: "Writing", accent: "highlight" };
     case "tool":
-      return {
-        Icon: Wrench,
-        label: "Tool",
-        row: "border-fuchsia-200/90 bg-fuchsia-50/90 dark:border-fuchsia-900/50 dark:bg-fuchsia-950/30",
-        iconBox:
-          "bg-fuchsia-200/90 text-fuchsia-800 dark:bg-fuchsia-900/50 dark:text-fuchsia-100",
-        labelClass: "text-fuchsia-800 dark:text-fuchsia-200/90",
-        textClass: "text-fuchsia-950 dark:text-fuchsia-50",
-      };
+      return { Icon: Wrench, label: "Tool", accent: "muted" };
     case "command":
-      return {
-        Icon: PlayCircle,
-        label: "Command",
-        row: "border-orange-200/90 bg-orange-50/90 dark:border-orange-900/50 dark:bg-orange-950/35",
-        iconBox:
-          "bg-orange-200/90 text-orange-800 dark:bg-orange-900/50 dark:text-orange-100",
-        labelClass: "text-orange-800 dark:text-orange-200/90",
-        textClass: "text-orange-950 dark:text-orange-50",
-      };
+      return { Icon: PlayCircle, label: "Command", accent: "muted" };
     case "todos":
-      return {
-        Icon: ListTodo,
-        label: "Tasks",
-        row: "border-zinc-200/90 bg-zinc-50/90 dark:border-zinc-700 dark:bg-zinc-950/40",
-        iconBox:
-          "bg-zinc-200/90 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100",
-        labelClass: "text-zinc-600 dark:text-zinc-400",
-        textClass: "text-zinc-900 dark:text-zinc-100",
-      };
+      return { Icon: ListTodo, label: "Tasks", accent: "muted" };
     case "error":
-      return {
-        Icon: AlertCircle,
-        label: "Error",
-        row: "border-red-200/90 bg-red-50/90 dark:border-red-900/55 dark:bg-red-950/40",
-        iconBox:
-          "bg-red-200/90 text-red-800 dark:bg-red-900/55 dark:text-red-100",
-        labelClass: "text-red-800 dark:text-red-200/90",
-        textClass: "text-red-950 dark:text-red-50",
-      };
+      return { Icon: AlertCircle, label: "Error", accent: "destructive" };
     case "file":
-      return {
-        Icon: FileEdit,
-        label: "File",
-        row: "border-emerald-200/90 bg-emerald-50/90 dark:border-emerald-900/50 dark:bg-emerald-950/35",
-        iconBox:
-          "bg-emerald-200/90 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-100",
-        labelClass: "text-emerald-800 dark:text-emerald-200/90",
-        textClass: "text-emerald-950 dark:text-emerald-50",
-      };
+      return { Icon: FileEdit, label: "File", accent: "muted" };
     case "terminal":
-      return {
-        Icon: Terminal,
-        label: "Terminal",
-        row: "border-cyan-200/90 bg-cyan-50/90 dark:border-cyan-900/50 dark:bg-cyan-950/35",
-        iconBox:
-          "bg-cyan-200/90 text-cyan-800 dark:bg-cyan-900/50 dark:text-cyan-100",
-        labelClass: "text-cyan-800 dark:text-cyan-200/90",
-        textClass: "text-cyan-950 dark:text-cyan-50",
-      };
+      return { Icon: Terminal, label: "Terminal", accent: "muted" };
     default:
-      return {
-        Icon: MessageSquare,
-        label: "Activity",
-        row: "border-border bg-muted/40",
-        iconBox: "bg-muted text-muted-foreground",
-        labelClass: "text-muted-foreground",
-        textClass: "text-foreground",
-      };
+      return { Icon: MessageSquare, label: "Activity", accent: "muted" };
   }
 }
 
+const accentStyles = {
+  muted: {
+    icon: "text-muted-foreground",
+    label: "text-muted-foreground",
+    text: "text-foreground",
+  },
+  highlight: {
+    icon: "text-step-accent",
+    label: "text-step-accent",
+    text: "text-foreground",
+  },
+  destructive: {
+    icon: "text-destructive",
+    label: "text-destructive",
+    text: "text-destructive",
+  },
+};
+
 function ProgressStepRow({ step }: { step: ProgressStep }) {
-  const v = progressStepVisual(step.kind, step.message);
+  const v = stepVisual(step.kind, step.message);
   const Icon = v.Icon;
+  const styles = accentStyles[v.accent];
   return (
     <motion.li
       layout
-      initial={{ opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18 }}
+      transition={{ duration: 0.15 }}
       className="w-full"
     >
-      <div
-        className={cn(
-          "flex w-full gap-3 rounded-xl border px-3 py-3.5 shadow-sm",
-          v.row,
-        )}
-      >
-        <div
-          className={cn(
-            "flex size-9 shrink-0 items-center justify-center rounded-lg",
-            v.iconBox,
-          )}
-          aria-hidden
-        >
-          <Icon className="size-4" strokeWidth={2} />
-        </div>
-        <div className="min-w-0 flex-1 space-y-1">
-          <div
+      <div className="flex items-start gap-3 px-1 py-2">
+        <Icon
+          className={cn("size-4 mt-0.5 shrink-0", styles.icon)}
+          strokeWidth={1.5}
+        />
+        <div className="min-w-0 flex-1">
+          <span
             className={cn(
-              "text-[10px] font-semibold uppercase tracking-wide",
-              v.labelClass,
+              "text-[10px] font-semibold uppercase tracking-wider",
+              styles.label,
             )}
           >
             {v.label}
-          </div>
-          <p className={cn("text-sm leading-relaxed wrap-break-word", v.textClass)}>
+          </span>
+          <p
+            className={cn(
+              "text-sm leading-relaxed wrap-break-word",
+              styles.text,
+            )}
+          >
             {step.message}
           </p>
         </div>
@@ -490,7 +412,7 @@ function SessionCard({
       </div>
 
       {/* Content */}
-      <div className="relative min-h-0 flex-1 bg-white group">
+      <div className="relative min-h-0 flex-1 bg-background group">
         {isDevRunning && session.port ? (
           <iframe
             src={`http://localhost:${session.port}`}
@@ -531,7 +453,7 @@ function SessionCard({
                         ease: "easeInOut",
                       }}
                     >
-                      <Lightbulb className="w-8 h-8 mx-auto mb-3 text-yellow-500" />
+                      <Lightbulb className="w-8 h-8 mx-auto mb-3 text-primary" />
                     </motion.div>
                     <p className="text-sm">AI is coding...</p>
                   </div>
@@ -549,7 +471,7 @@ function SessionCard({
               {session.status === "completed" &&
                 session.devServerStatus === "stopped" && (
                   <>
-                    <CheckCircle2 className="w-8 h-8 mx-auto mb-3 text-green-500" />
+                    <CheckCircle2 className="w-8 h-8 mx-auto mb-3 text-primary" />
                     <p className="text-sm mb-3">Session completed</p>
                     <Button
                       variant="outline"
@@ -568,14 +490,14 @@ function SessionCard({
                 )}
               {session.devServerStatus === "starting" && (
                 <>
-                  <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin text-blue-500" />
+                  <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin text-primary/70" />
                   <p className="text-sm">Starting dev server...</p>
                 </>
               )}
               {session.status === "failed" && (
                 <>
-                  <AlertCircle className="w-8 h-8 mx-auto mb-3 text-red-500" />
-                  <p className="text-sm text-red-600">Session failed</p>
+                  <AlertCircle className="w-8 h-8 mx-auto mb-3 text-destructive" />
+                  <p className="text-sm text-destructive">Session failed</p>
                   {session.error && (
                     <p className="text-xs text-muted-foreground mt-2 max-w-xs">
                       {session.error}
@@ -585,8 +507,8 @@ function SessionCard({
               )}
               {session.devServerStatus === "error" && (
                 <>
-                  <AlertCircle className="w-8 h-8 mx-auto mb-3 text-red-500" />
-                  <p className="text-sm text-red-600">Dev server error</p>
+                  <AlertCircle className="w-8 h-8 mx-auto mb-3 text-destructive" />
+                  <p className="text-sm text-destructive">Dev server error</p>
                 </>
               )}
             </div>
@@ -636,7 +558,7 @@ function PortStatus() {
 
   return (
     <div className="flex items-center gap-2 text-sm text-muted-foreground">
-      <span className="inline-block w-2 h-2 rounded-full bg-green-500"></span>
+      <span className="inline-block w-2 h-2 rounded-full bg-primary/70"></span>
       <span>
         {ports.available.length} ports available / {ports.used.length} in use
       </span>
@@ -722,12 +644,12 @@ export default function Runs() {
     selectedBatch?.sessions ?? runningSessions ?? [];
 
   return (
-    <div className="h-[calc(100vh-3.5rem)] flex flex-col overflow-hidden bg-muted/10">
+    <div className="h-[calc(100vh-3.5rem)] flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-3 border-b bg-background/50 backdrop-blur-sm z-10">
+      <div className="flex items-center justify-between px-6 py-3 border-b bg-background/80 backdrop-blur-lg z-10">
         <div className="flex items-center gap-4">
           <h1 className="text-lg font-semibold flex items-center gap-2">
-            <span className="inline-block w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+            <span className="inline-block w-2 h-2 rounded-full bg-primary animate-pulse"></span>
             Live Comparison
           </h1>
           <PortStatus />
@@ -770,7 +692,7 @@ export default function Runs() {
 
       {/* Batch Prompt Banner */}
       {selectedBatch?.prompt && (
-        <div className="px-6 py-4 border-b bg-muted/10">
+        <div className="px-6 py-4 border-b bg-muted/30">
           <div className="flex items-start gap-3 text-sm">
             <span className="font-semibold text-muted-foreground uppercase tracking-wide text-xs mt-1 shrink-0">
               Prompt:

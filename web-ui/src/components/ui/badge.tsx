@@ -18,7 +18,7 @@ const badgeVariants = cva(
         outline:
           "text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
         success:
-          "border-transparent bg-emerald-600 text-white [a&]:hover:bg-emerald-700 dark:bg-emerald-600 dark:[a&]:hover:bg-emerald-700",
+          "border-transparent bg-primary text-primary-foreground [a&]:hover:bg-primary/90",
       },
     },
     defaultVariants: {

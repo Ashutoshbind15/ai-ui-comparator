@@ -1,10 +1,6 @@
 import { Link, useLocation } from "react-router";
-import {
-  NavigationMenu,
-  NavigationMenuItem,
-  NavigationMenuLink,
-  NavigationMenuList,
-} from "@/components/ui/navigation-menu";
+import { cn } from "@/lib/utils";
+import { ModeToggle } from "@/components/mode-toggle";
 
 const Navbar = () => {
   const location = useLocation();
@@ -17,28 +13,32 @@ const Navbar = () => {
   ];
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/60">
-      <div className="container mx-auto flex h-14 items-center px-4">
-        <div className="mr-4 hidden md:flex">
-          <Link to="/" className="mr-6 flex items-center space-x-2">
-            <span className="hidden font-bold sm:inline-block">
-              AI UI Comparator
-            </span>
-          </Link>
-          <NavigationMenu>
-            <NavigationMenuList className="gap-1">
-              {navItems.map((item) => (
-                <NavigationMenuItem key={item.path}>
-                  <NavigationMenuLink
-                    asChild
-                    active={currentPath === item.path}
-                  >
-                    <Link to={item.path}>{item.label}</Link>
-                  </NavigationMenuLink>
-                </NavigationMenuItem>
-              ))}
-            </NavigationMenuList>
-          </NavigationMenu>
+    <header className="sticky top-0 z-50 w-full border-b bg-background/80 backdrop-blur-lg">
+      <div className="mx-auto flex h-14 items-center px-6 max-w-screen-2xl">
+        <Link
+          to="/"
+          className="mr-8 text-sm font-bold tracking-tight text-primary"
+        >
+          AI UI Comparator
+        </Link>
+        <nav className="flex items-center gap-1">
+          {navItems.map((item) => (
+            <Link
+              key={item.path}
+              to={item.path}
+              className={cn(
+                "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                currentPath === item.path
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:text-foreground hover:bg-accent/50",
+              )}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+        <div className="ml-auto">
+          <ModeToggle />
         </div>
       </div>
     </header>

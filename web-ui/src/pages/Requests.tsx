@@ -36,12 +36,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { useNavigate } from "react-router";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   useModels,
   useCreateBatch,
@@ -96,7 +91,8 @@ export default function Requests() {
     const q = debouncedModelSearch.trim().toLowerCase();
     if (!q) return availableModels;
     return availableModels.filter((m) => {
-      const hay = `${m.modelName} ${m.providerName} ${m.id} ${m.providerId}`.toLowerCase();
+      const hay =
+        `${m.modelName} ${m.providerName} ${m.id} ${m.providerId}`.toLowerCase();
       return hay.includes(q);
     });
   }, [availableModels, debouncedModelSearch]);
@@ -111,7 +107,10 @@ export default function Requests() {
   }, [availableStarters]);
 
   useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedModelSearch(modelSearch), 200);
+    const t = window.setTimeout(
+      () => setDebouncedModelSearch(modelSearch),
+      200,
+    );
     return () => window.clearTimeout(t);
   }, [modelSearch]);
   const storedPrompts = useMemo(
@@ -334,7 +333,7 @@ export default function Requests() {
                     <SelectItem key={prompt.id} value={prompt.id.toString()}>
                       <span className="flex items-center gap-2">
                         {prompt.isDefault && (
-                          <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
+                          <Sparkles className="w-3 h-3 text-primary shrink-0" />
                         )}
                         {prompt.title}
                       </span>
