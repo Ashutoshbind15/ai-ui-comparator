@@ -1,7 +1,7 @@
 import { eq, isNull, and, desc, sql, count } from "drizzle-orm";
 import { db } from "../db";
 import { batches, sessions, turns, prompts } from "../db/schema";
-
+import type { StarterTemplateId } from "../../starters";
 // ==================== PROMPT MANAGEMENT ====================
 
 export const getAllPrompts = async () => {
@@ -156,6 +156,7 @@ export const createSession = async (
   modelId: string,
   batchId: number,
   directory: string,
+  starterTemplate: StarterTemplateId,
 ) => {
   const [session] = await db
     .insert(sessions)
@@ -164,6 +165,7 @@ export const createSession = async (
       modelId,
       batchId,
       directory,
+      starterTemplate,
     })
     .returning();
   if (!session) {
@@ -363,6 +365,7 @@ export const getBatchById = async (batchId: number) => {
       sessionId: sessions.id,
       modelId: sessions.modelId,
       providerId: sessions.providerId,
+      starterTemplate: sessions.starterTemplate,
       status: sessions.status,
       error: sessions.error,
       port: sessions.port,
@@ -399,30 +402,25 @@ export const getBatchById = async (batchId: number) => {
     }>,
   };
 
-  // Collect sessions from all rows
+  // Left join: session columns are null when the batch has no sessions.
+  // When sessionId is non-null, the joined session row is present (Drizzle still types other columns as nullable).
   for (const row of result) {
-    if (
-      row.sessionId !== null &&
-      row.modelId !== null &&
-      row.providerId !== null &&
-      row.status !== null &&
-      row.devServerStatus !== null
-    ) {
-      batch.sessions.push({
-        id: row.sessionId,
-        batchId: batchId, // Use batchId from parameter
-        opencodeSessionId: null, // Not used in UI
-        directory: "", // Not used in UI
-        modelId: row.modelId,
-        providerId: row.providerId,
-        starterTemplate: "", // Not used in UI
-        status: row.status as SessionStatus,
-        error: row.error,
-        port: row.port,
-        devServerStatus: row.devServerStatus as DevServerStatus,
-        devServerPid: null, // Not used in UI
-      });
-    }
+    if (row.sessionId === null) continue;
+
+    batch.sessions.push({
+      id: row.sessionId,
+      batchId: batchId,
+      opencodeSessionId: null,
+      directory: "",
+      modelId: row.modelId!,
+      providerId: row.providerId!,
+      starterTemplate: row.starterTemplate!,
+      status: row.status as SessionStatus,
+      error: row.error,
+      port: row.port,
+      devServerStatus: row.devServerStatus as DevServerStatus,
+      devServerPid: null,
+    });
   }
 
   return batch;

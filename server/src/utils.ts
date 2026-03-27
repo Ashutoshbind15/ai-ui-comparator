@@ -7,11 +7,14 @@ import {
   updateDevServerStatus,
   getSession,
 } from "./data/access";
+import {
+  type StarterTemplateId,
+  getStarterSystemPrompt,
+  getStarterTemplate,
+} from "./starters";
 
 // Store running dev server processes by session ID
 const devServerProcesses = new Map<number, ChildProcess>();
-
-const pwd = process.cwd();
 
 export const createOpencodeSession = async (
   client: OpencodeClient,
@@ -41,17 +44,20 @@ export const prompt = async (
   client: OpencodeClient,
   opencodeSessionId: string,
   dbSessionId: number,
-  prompt: string,
+  userPrompt: string,
   modelId: string,
   providerId: string,
   finalDirPath: string,
+  starterTemplateId: StarterTemplateId,
 ) => {
+  const systemPrompt = getStarterSystemPrompt(starterTemplateId);
   const response = await client.session.prompt({
     body: {
+      ...(systemPrompt ? { system: systemPrompt } : {}),
       parts: [
         {
           type: "text",
-          text: prompt,
+          text: userPrompt,
         },
       ],
       model: {
@@ -90,35 +96,17 @@ export const getSessionMessages = async (
   return messages;
 };
 
-export const configureSubDirectory = async (subdirPath: string) => {
-  const parentDir = path.dirname(subdirPath);
-  if (parentDir && parentDir !== "." && !fs.existsSync(parentDir)) {
-    fs.mkdirSync(parentDir, { recursive: true });
-  }
-
-  await execShellScript(`../starters/scripts/vite-react-ts-tw.sh`, [
-    subdirPath,
-  ]);
-};
-
-export const execShellScript = async (
-  scriptPath: string,
-  args: string[] = [],
+const runCommand = async (
+  command: string,
+  args: string[],
+  cwd: string,
+  env?: NodeJS.ProcessEnv,
 ) => {
-  // Resolve the script path from the project root so callers can pass
-  // either an absolute path or a path relative to the repo.
-  const resolvedPath = scriptPath.startsWith("/")
-    ? scriptPath
-    : `${pwd}/${scriptPath}`;
-
-  if (!fs.existsSync(resolvedPath)) {
-    throw new Error(`Shell script not found at path: ${resolvedPath}`);
-  }
-
   const exitCode = await new Promise<number>((resolve, reject) => {
-    const child = spawn("/usr/bin/bash", [resolvedPath, ...args], {
-      cwd: pwd,
+    const child = spawn(command, args, {
+      cwd,
       stdio: "inherit",
+      env,
     });
 
     child.on("close", (code) => {
@@ -131,10 +119,47 @@ export const execShellScript = async (
   });
 
   if (exitCode !== 0) {
-    throw new Error(`Shell script exited with code ${exitCode}`);
+    throw new Error(
+      `Command failed with exit code ${exitCode}: ${command} ${args.join(" ")}`,
+    );
+  }
+};
+
+export const configureSubDirectory = async (
+  subdirPath: string,
+  starterTemplateId: StarterTemplateId,
+) => {
+  const starter = getStarterTemplate(starterTemplateId);
+  const parentDir = path.dirname(subdirPath);
+  if (parentDir && parentDir !== "." && !fs.existsSync(parentDir)) {
+    fs.mkdirSync(parentDir, { recursive: true });
   }
 
-  return exitCode;
+  if (fs.existsSync(subdirPath)) {
+    throw new Error(`Directory already exists: ${subdirPath}`);
+  }
+
+  if (!fs.existsSync(starter.templatePath)) {
+    throw new Error(
+      `Starter template directory not found: ${starter.templatePath}`,
+    );
+  }
+
+  await fs.promises.cp(starter.templatePath, subdirPath, { recursive: true });
+
+  for (const relativePath of starter.setup.cleanupPaths ?? []) {
+    const targetPath = path.join(subdirPath, relativePath);
+    if (fs.existsSync(targetPath)) {
+      await fs.promises.rm(targetPath, { recursive: true, force: true });
+    }
+  }
+
+  await runCommand(
+    starter.setup.installCommand,
+    starter.setup.installArgs,
+    subdirPath,
+    process.env,
+  );
 };
 
 // ==================== DEV SERVER MANAGEMENT ====================

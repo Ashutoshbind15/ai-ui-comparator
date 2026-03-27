@@ -2,6 +2,7 @@ import { Router } from "express";
 import { getProviders } from "../utils";
 import { opencodeClient } from "../lib";
 import { getAvailablePorts, getUsedPorts } from "../data/access";
+import { listStarterTemplates, toPublicStarterTemplate } from "../starters";
 
 const router: Router = Router();
 
@@ -56,6 +57,13 @@ router.get("/ports/available", async (req, res) => {
       error instanceof Error ? error.message : "Unknown error";
     res.status(500).json({ success: false, error: errorMessage });
   }
+});
+
+router.get("/starters", (_req, res) => {
+  res.json({
+    success: true,
+    data: listStarterTemplates().map(toPublicStarterTemplate),
+  });
 });
 
 export default router;

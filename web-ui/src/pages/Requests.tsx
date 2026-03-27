@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,7 @@ import {
   Trash2,
   Save,
   X,
+  Layers,
 } from "lucide-react";
 import { useNavigate } from "react-router";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,6 +34,7 @@ import {
   useCreatePrompt,
   useUpdatePrompt,
   useDeletePrompt,
+  useStarters,
   type Prompt,
   type ModelConfig,
 } from "@/hooks/queries";
@@ -52,6 +54,7 @@ export default function Requests() {
   const [customPromptText, setCustomPromptText] = useState("");
   const [isPromptExpanded, setIsPromptExpanded] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [selectedStarterId, setSelectedStarterId] = useState("");
 
   // Edit mode state
   const [editingPromptId, setEditingPromptId] = useState<number | null>(null);
@@ -64,6 +67,7 @@ export default function Requests() {
     isLoading: modelsLoading,
     error: modelsError,
   } = useModels();
+  const { data: startersData, isLoading: startersLoading } = useStarters();
   const { data: promptsData, isLoading: promptsLoading } = usePrompts();
   const createBatch = useCreateBatch();
   const createPrompt = useCreatePrompt();
@@ -71,6 +75,15 @@ export default function Requests() {
   const deletePrompt = useDeletePrompt();
 
   const availableModels = modelsData?.models || [];
+  const availableStarters = startersData || [];
+
+  useEffect(() => {
+    if (availableStarters.length === 0) return;
+    setSelectedStarterId((prev) => {
+      if (prev && availableStarters.some((s) => s.id === prev)) return prev;
+      return availableStarters[0].id;
+    });
+  }, [availableStarters]);
   const storedPrompts = useMemo(
     () => promptsData?.prompts || [],
     [promptsData?.prompts],
@@ -84,6 +97,11 @@ export default function Requests() {
       storedPrompts.find((p) => p.id.toString() === selectedPromptId) || null
     );
   }, [selectedPromptId, storedPrompts, isCustomPrompt]);
+
+  const selectedStarter = useMemo(
+    () => availableStarters.find((s) => s.id === selectedStarterId),
+    [availableStarters, selectedStarterId],
+  );
 
   const currentPromptText = isCustomPrompt
     ? customPromptText
@@ -192,7 +210,13 @@ export default function Requests() {
 
   // Start comparison (batch creation only)
   const handleStartComparison = async () => {
-    if (selectedModels.length === 0 || !currentPromptText.trim()) return;
+    if (
+      selectedModels.length === 0 ||
+      !currentPromptText.trim() ||
+      !selectedStarterId
+    ) {
+      return;
+    }
 
     const modelConfigs = selectedModels
       .map((model) => {
@@ -208,6 +232,7 @@ export default function Requests() {
       await createBatch.mutateAsync({
         modelConfigs,
         prompt: currentPromptText,
+        starterTemplate: selectedStarterId,
       });
 
       toast.success("Batch created successfully!");
@@ -220,7 +245,7 @@ export default function Requests() {
     }
   };
 
-  const isLoading = modelsLoading || promptsLoading;
+  const isLoading = modelsLoading || promptsLoading || startersLoading;
   const isEditing = editingPromptId !== null;
 
   if (isLoading) {
@@ -442,6 +467,49 @@ export default function Requests() {
           </CardContent>
         </Card>
 
+        {/* Starter template */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base font-medium flex items-center gap-2">
+              <Layers className="w-4 h-4" />
+              Starter template
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {availableStarters.length === 0 ? (
+              <div className="py-6 text-center text-muted-foreground text-sm">
+                No starter templates available
+              </div>
+            ) : (
+              <Select
+                value={selectedStarterId}
+                onValueChange={setSelectedStarterId}
+                disabled={isSubmitting}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Select a starter template...">
+                    {selectedStarter?.name}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {availableStarters.map((starter) => (
+                    <SelectItem key={starter.id} value={starter.id}>
+                      <div className="flex flex-col gap-0.5 py-0.5 text-left max-w-[min(100vw-4rem,28rem)]">
+                        <span className="font-medium leading-tight">
+                          {starter.name}
+                        </span>
+                        <span className="text-xs text-muted-foreground font-normal leading-snug line-clamp-2">
+                          {starter.description}
+                        </span>
+                      </div>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </CardContent>
+        </Card>
+
         {/* Model Selection */}
         <Card>
           <CardHeader className="pb-3">
@@ -524,7 +592,8 @@ export default function Requests() {
             disabled={
               selectedModels.length === 0 ||
               isSubmitting ||
-              !currentPromptText.trim()
+              !currentPromptText.trim() ||
+              !selectedStarterId
             }
             className="min-w-[180px]"
           >

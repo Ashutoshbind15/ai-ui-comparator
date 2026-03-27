@@ -5,6 +5,10 @@ import {
   getAllBatches,
   getBatchById,
 } from "../data/access";
+import {
+  type StarterTemplateId,
+  parseStarterTemplateId,
+} from "../starters";
 
 const router: Router = Router();
 
@@ -19,7 +23,7 @@ const slugify = (text: string): string => {
 
 // Create a batch with sessions (without running the prompt yet)
 router.post("/batches", async (req, res) => {
-  const { modelConfigs, prompt: batchPrompt } = req.body;
+  const { modelConfigs, prompt: batchPrompt, starterTemplate } = req.body;
   if (
     !modelConfigs ||
     !Array.isArray(modelConfigs) ||
@@ -29,6 +33,15 @@ router.post("/batches", async (req, res) => {
       success: false,
       error: "modelConfigs is required and must be a non-empty array",
     });
+  }
+
+  let starterTemplateId: StarterTemplateId;
+  try {
+    starterTemplateId = parseStarterTemplateId(starterTemplate);
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Invalid starter template";
+    return res.status(400).json({ success: false, error: errorMessage });
   }
 
   try {
@@ -52,6 +65,7 @@ router.post("/batches", async (req, res) => {
         modelConfig.id,
         batch.id,
         directory,
+        starterTemplateId,
       );
 
       sessionInfos.push({
@@ -69,6 +83,7 @@ router.post("/batches", async (req, res) => {
           id: s.sessionId,
           modelConfig: s.modelConfig,
           directory: s.directory,
+          starterTemplate: starterTemplateId,
           status: "uninitialized",
           devServerStatus: "stopped",
         })),

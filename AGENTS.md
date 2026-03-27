@@ -134,11 +134,13 @@ stopped ─▶ starting ─▶ running
 
 ## Starter Templates
 
-Located in `starters/clients/`. Currently:
+Starter templates live in `starters/` and are configured through the server-side
+registry in `server/src/starters.ts`. Currently:
 
 - `react-ts-vite-tailwind-v4/` - React + TypeScript + Vite + Tailwind CSS v4
 
-Setup script: `starters/scripts/vite-react-ts-tw.sh`
+Each starter can define setup behavior and internal prompt metadata that the
+server applies during directory setup and agent prompting.
 
 ## Environment Variables
 
@@ -182,9 +184,9 @@ React app with:
 
 ### Add a new starter template
 
-1. Create template in `starters/clients/`
-2. Upload to S3 for container mode
-3. Update `preDefinedTemplates` array
+1. Create template in `starters/`
+2. Register it in `server/src/starters.ts`
+3. Upload to S3 for container mode if needed
 
 ### Debug a failed session
 
@@ -202,7 +204,7 @@ React app with:
 │   │   └── data/        # DB schema + access layer
 │   └── tmp/             # Generated projects (gitignored)
 ├── images/coderunner/   # Docker container for isolated execution
-├── starters/            # Project templates
+├── starters/            # Project templates copied into session dirs
 ├── web-ui/              # React frontend
 └── docker-compose.yml   # Local dev services
 ```

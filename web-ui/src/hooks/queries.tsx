@@ -55,6 +55,13 @@ export interface ModelConfig {
   providerName: string;
 }
 
+export interface StarterTemplate {
+  id: string;
+  name: string;
+  description: string;
+  metadata?: Record<string, unknown>;
+}
+
 // ==================== PROMPTS ====================
 
 export interface Prompt {
@@ -199,6 +206,19 @@ export const useModels = () => {
   return { data, isLoading, error };
 };
 
+export const useStarters = () => {
+  return useQuery({
+    queryKey: ["starters"],
+    queryFn: async () => {
+      const { data } = await axios.get(`${API_BASE}/starters`);
+      if (data.success) {
+        return data.data as StarterTemplate[];
+      }
+      throw new Error(data.error);
+    },
+  });
+};
+
 // ==================== PORTS ====================
 
 export const useAvailablePorts = () => {
@@ -257,13 +277,16 @@ export const useCreateBatch = () => {
     mutationFn: async ({
       modelConfigs,
       prompt,
+      starterTemplate,
     }: {
       modelConfigs: { providerId: string; id: string }[];
       prompt?: string;
+      starterTemplate: string;
     }) => {
       const { data } = await axios.post(`${API_BASE}/batches`, {
         modelConfigs,
         prompt,
+        starterTemplate,
       });
       if (data.success) {
         return data.data;

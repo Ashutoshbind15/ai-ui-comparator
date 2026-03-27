@@ -8,6 +8,10 @@ import {
 } from "../utils";
 import { opencodeClient } from "../lib";
 import {
+  type StarterTemplateId,
+  parseStarterTemplateId,
+} from "../starters";
+import {
   createTurn,
   updateSessionStatus,
   setOpencodeSessionId,
@@ -37,13 +41,14 @@ async function runAgentSessionWithDevServer(
   message: string,
   codePath: string,
   port: number,
+  starterTemplate: StarterTemplateId,
 ) {
   try {
     // Get the subdirectory name from codePath
     const subDirectory = codePath.split("/tmp/")[1];
 
     // Step 1: Setup directory (this can be slow)
-    await configureSubDirectory(`tmp/${subDirectory}`);
+    await configureSubDirectory(`tmp/${subDirectory}`, starterTemplate);
 
     // Step 2: Create opencode session
     const opencodeSession = await createOpencodeSession(
@@ -82,6 +87,7 @@ async function runAgentSessionWithDevServer(
         modelConfig.id,
         modelConfig.providerId,
         codePath,
+        starterTemplate,
       );
     } finally {
       // Always stop the event listener when prompting ends
@@ -174,6 +180,15 @@ router.post("/sessions/:id/run", async (req, res) => {
         .json({ success: false, error: "Session not found" });
     }
 
+    let starterTemplate: StarterTemplateId;
+    try {
+      starterTemplate = parseStarterTemplateId(session.starterTemplate);
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "Invalid starter template";
+      return res.status(400).json({ success: false, error: errorMessage });
+    }
+
     // Check if session is already running
     if (
       session.devServerStatus === "running" ||
@@ -223,6 +238,7 @@ router.post("/sessions/:id/run", async (req, res) => {
       promptMessage,
       session.directory,
       port,
+      starterTemplate,
     ).catch((e) => {
       console.error(`Unexpected error in session ${sessionId}:`, e);
     });

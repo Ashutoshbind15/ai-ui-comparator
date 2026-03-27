@@ -51,7 +51,11 @@ export const sessions = pgTable("sessions", {
   directory: text().notNull(),
   modelId: text().notNull(),
   providerId: text().notNull(),
-  starterTemplate: text().notNull().default("react-ts-vite-tailwind-v4"),
+  starterTemplate: text("starter_template", {
+    enum: ["react-ts-vite-tailwind-v4"],
+  })
+    .notNull()
+    .default("react-ts-vite-tailwind-v4"),
   status: sessionStatusEnum().notNull().default("uninitialized"),
   error: text(),
   // Port management
