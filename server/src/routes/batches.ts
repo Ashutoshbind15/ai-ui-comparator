@@ -4,7 +4,12 @@ import {
   createSession,
   getAllBatches,
   getBatchById,
+  getSessionsByBatchId,
+  batchExists,
+  deleteSessionRowOnly,
+  deleteBatchRowOnly,
 } from "../data/access";
+import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
 import {
   type StarterTemplateId,
   parseStarterTemplateId,
@@ -108,6 +113,58 @@ router.get("/batches", async (req, res) => {
   } catch (error) {
     const errorMessage =
       error instanceof Error ? error.message : "Unknown error";
+    res.status(500).json({ success: false, error: errorMessage });
+  }
+});
+
+// Delete a batch and all of its sessions (cleanup processes + directories)
+router.delete("/batches/:id", async (req, res) => {
+  const batchId = parseInt(req.params.id);
+  if (isNaN(batchId)) {
+    return res.status(400).json({ success: false, error: "Invalid batch ID" });
+  }
+
+  try {
+    if (!(await batchExists(batchId))) {
+      return res.status(404).json({ success: false, error: "Batch not found" });
+    }
+
+    const sessionRows = await getSessionsByBatchId(batchId);
+    const deletedSessionIds: number[] = [];
+    let anySessionDirectory: string | null = null;
+
+    for (const s of sessionRows) {
+      const prep = await prepareSessionDeletion(s.id);
+      if (prep.ok) {
+        anySessionDirectory = prep.sessionDirectory;
+      }
+      const removed = await deleteSessionRowOnly(s.id);
+      if (removed) deletedSessionIds.push(s.id);
+    }
+
+    if (anySessionDirectory) {
+      await removeBatchDirectoryIfExists(anySessionDirectory);
+    }
+
+    const removed = await deleteBatchRowOnly(batchId);
+    if (!removed) {
+      return res.status(500).json({
+        success: false,
+        error: "Batch could not be deleted (sessions may still exist)",
+      });
+    }
+
+    res.json({
+      success: true,
+      data: {
+        batchId,
+        deletedSessionIds,
+      },
+    });
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Unknown error";
+    console.error("Failed to delete batch:", errorMessage);
     res.status(500).json({ success: false, error: errorMessage });
   }
 });

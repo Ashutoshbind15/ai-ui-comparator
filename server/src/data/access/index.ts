@@ -425,3 +425,69 @@ export const getBatchById = async (batchId: number) => {
 
   return batch;
 };
+
+// ==================== SESSION / BATCH DELETION ====================
+
+export const getSessionsByBatchId = async (batchId: number) => {
+  return db.select().from(sessions).where(eq(sessions.batchId, batchId));
+};
+
+export const batchExists = async (batchId: number): Promise<boolean> => {
+  const [row] = await db
+    .select({ id: batches.id })
+    .from(batches)
+    .where(eq(batches.id, batchId))
+    .limit(1);
+  return row !== undefined;
+};
+
+export const countSessionsInBatch = async (batchId: number): Promise<number> => {
+  const [row] = await db
+    .select({ n: count() })
+    .from(sessions)
+    .where(eq(sessions.batchId, batchId));
+  return Number(row?.n ?? 0);
+};
+
+export const deleteSessionRowOnly = async (
+  sessionId: number,
+): Promise<boolean> => {
+  const deleted = await db
+    .delete(sessions)
+    .where(eq(sessions.id, sessionId))
+    .returning({ id: sessions.id });
+  return deleted.length > 0;
+};
+
+export const deleteBatchRowOnly = async (batchId: number): Promise<boolean> => {
+  const deleted = await db
+    .delete(batches)
+    .where(eq(batches.id, batchId))
+    .returning({ id: batches.id });
+  return deleted.length > 0;
+};
+
+/** Delete session row; if its batch has no sessions left, delete the batch. */
+export const deleteSessionAfterCleanup = async (
+  sessionId: number,
+): Promise<{ batchId: number | null; batchDeleted: boolean } | null> => {
+  const [row] = await db
+    .select({ batchId: sessions.batchId })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (!row) return null;
+
+  const batchId = row.batchId;
+  await db.delete(sessions).where(eq(sessions.id, sessionId));
+
+  let batchDeleted = false;
+  if (batchId != null) {
+    const remaining = await countSessionsInBatch(batchId);
+    if (remaining === 0) {
+      await db.delete(batches).where(eq(batches.id, batchId));
+      batchDeleted = true;
+    }
+  }
+  return { batchId, batchDeleted };
+};

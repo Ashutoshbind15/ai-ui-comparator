@@ -20,8 +20,10 @@ import {
   getSession,
   getRunningSessions,
   getBatchById,
+  deleteSessionAfterCleanup,
 } from "../data/access";
 import { sessionEventManager } from "../events";
+import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
 
 const router: Router = Router();
 
@@ -126,6 +128,49 @@ router.get("/sessions/running", async (req, res) => {
     res.json({
       success: true,
       data: running,
+    });
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Unknown error";
+    res.status(500).json({ success: false, error: errorMessage });
+  }
+});
+
+// Delete a session (stop dev server, remove files, delete DB row; empty batch removed)
+router.delete("/sessions/:id", async (req, res) => {
+  const sessionId = parseInt(req.params.id);
+  if (isNaN(sessionId)) {
+    return res
+      .status(400)
+      .json({ success: false, error: "Invalid session ID" });
+  }
+
+  try {
+    const prep = await prepareSessionDeletion(sessionId);
+    if (!prep.ok) {
+      return res
+        .status(404)
+        .json({ success: false, error: "Session not found" });
+    }
+
+    const result = await deleteSessionAfterCleanup(sessionId);
+    if (!result) {
+      return res
+        .status(404)
+        .json({ success: false, error: "Session not found" });
+    }
+
+    if (result.batchDeleted) {
+      await removeBatchDirectoryIfExists(prep.sessionDirectory);
+    }
+
+    res.json({
+      success: true,
+      data: {
+        sessionId,
+        batchId: result.batchId,
+        batchDeleted: result.batchDeleted,
+      },
     });
   } catch (error) {
     const errorMessage =

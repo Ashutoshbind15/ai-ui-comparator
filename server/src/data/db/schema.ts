@@ -74,7 +74,7 @@ export const turns = pgTable("turns", {
     .default("pending"),
   error: text(),
   endTime: timestamp(),
-  sessionId: integer().references(() => sessions.id),
+  sessionId: integer().references(() => sessions.id, { onDelete: "cascade" }),
 });
 
 export const providerConfigs = pgTable("provider_configs", {
@@ -87,6 +87,6 @@ export const providerConfigs = pgTable("provider_configs", {
 export const conversations = pgTable("conversations", {
   role: text().notNull(),
   message: text().notNull(),
-  sessionId: integer().references(() => sessions.id),
+  sessionId: integer().references(() => sessions.id, { onDelete: "cascade" }),
   createdAt: timestamp().notNull().defaultNow(),
 });

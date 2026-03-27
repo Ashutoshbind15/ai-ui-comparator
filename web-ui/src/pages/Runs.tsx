@@ -13,9 +13,19 @@ import {
   Clock,
   Zap,
   Lightbulb,
+  Trash2,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -30,6 +40,8 @@ import {
   useRunSession,
   useStartDevServer,
   useStopDevServer,
+  useDeleteSession,
+  useDeleteBatch,
   useAvailablePorts,
   type Session,
   type BatchWithoutSessions,
@@ -126,11 +138,15 @@ function SessionCard({
   expanded,
   onExpand,
   showBatchName,
+  onRequestDeleteSession,
+  isDeletePending,
 }: {
   session: Session;
   expanded: boolean;
   onExpand: () => void;
   showBatchName?: boolean;
+  onRequestDeleteSession: (session: Session) => void;
+  isDeletePending: boolean;
 }) {
   const runSession = useRunSession();
   const startDev = useStartDevServer();
@@ -244,11 +260,15 @@ function SessionCard({
               size="icon-sm"
               className="h-7 w-7"
               title="Open in new tab"
-              onClick={() =>
-                window.open(`http://localhost:${session.port}`, "_blank")
-              }
+              asChild
             >
-              <ExternalLink className="w-3.5 h-3.5" />
+              <a
+                href={`http://localhost:${session.port}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
             </Button>
           )}
 
@@ -264,6 +284,21 @@ function SessionCard({
               <Minimize2 className="w-3.5 h-3.5" />
             ) : (
               <Maximize2 className="w-3.5 h-3.5" />
+            )}
+          </Button>
+
+          <Button
+            variant="destructive"
+            size="icon-sm"
+            className="h-7 w-7"
+            title="Delete session"
+            onClick={() => onRequestDeleteSession(session)}
+            disabled={isDeletePending}
+          >
+            {isDeletePending ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="w-3.5 h-3.5" />
             )}
           </Button>
         </div>
@@ -414,13 +449,70 @@ function PortStatus() {
   );
 }
 
+type DeleteConfirmState =
+  | { kind: "session"; session: Session }
+  | { kind: "batch"; sessionCount: number };
+
 export default function Runs() {
   const [expandedRun, setExpandedRun] = useState<number | null>(null);
   const [selectedBatchId, setSelectedBatchId] = useState<number | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(
+    null,
+  );
 
   const { data: batches, refetch: refetchBatches } = useBatches();
   const { data: selectedBatch } = useBatch(selectedBatchId);
   const { data: runningSessions } = useRunningSessions();
+  const deleteBatch = useDeleteBatch();
+  const deleteSession = useDeleteSession();
+
+  function requestDeleteSession(session: Session) {
+    setDeleteConfirm({ kind: "session", session });
+  }
+
+  function requestDeleteBatch() {
+    if (!selectedBatchId) return;
+    const n = selectedBatch?.sessions?.length ?? 0;
+    setDeleteConfirm({ kind: "batch", sessionCount: n });
+  }
+
+  function confirmDelete() {
+    if (!deleteConfirm) return;
+    if (deleteConfirm.kind === "session") {
+      const session = deleteConfirm.session;
+      deleteSession.mutate(session.id, {
+        onSuccess: (data) => {
+          setDeleteConfirm(null);
+          toast.success("Session deleted");
+          setExpandedRun((prev) => (prev === session.id ? null : prev));
+          if (data.batchDeleted) {
+            setSelectedBatchId(null);
+          }
+        },
+        onError: (err) =>
+          toast.error(
+            err instanceof Error ? err.message : "Failed to delete session",
+          ),
+      });
+      return;
+    }
+    if (!selectedBatchId) {
+      setDeleteConfirm(null);
+      return;
+    }
+    deleteBatch.mutate(selectedBatchId, {
+      onSuccess: () => {
+        setDeleteConfirm(null);
+        toast.success("Batch deleted");
+        setSelectedBatchId(null);
+        setExpandedRun(null);
+      },
+      onError: (err) =>
+        toast.error(
+          err instanceof Error ? err.message : "Failed to delete batch",
+        ),
+    });
+  }
 
   const handleExpand = (id: number) => {
     if (expandedRun === id) {
@@ -452,6 +544,22 @@ export default function Runs() {
               selectedBatchId={selectedBatchId}
               onSelect={setSelectedBatchId}
             />
+          )}
+          {selectedBatchId && (
+            <Button
+              variant="destructive"
+              size="sm"
+              className="gap-2"
+              onClick={requestDeleteBatch}
+              disabled={deleteBatch.isPending}
+            >
+              {deleteBatch.isPending ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Trash2 className="w-3 h-3" />
+              )}
+              Delete batch
+            </Button>
           )}
           <Button
             variant="outline"
@@ -508,12 +616,64 @@ export default function Runs() {
                   expanded={expandedRun === session.id}
                   onExpand={() => handleExpand(session.id)}
                   showBatchName={!selectedBatchId}
+                  onRequestDeleteSession={requestDeleteSession}
+                  isDeletePending={deleteSession.isPending}
                 />
               );
             })}
           </div>
         )}
       </div>
+
+      <Dialog
+        open={deleteConfirm !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            if (deleteSession.isPending || deleteBatch.isPending) return;
+            setDeleteConfirm(null);
+          }
+        }}
+      >
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>
+              {deleteConfirm?.kind === "batch"
+                ? "Delete batch?"
+                : "Delete session?"}
+            </DialogTitle>
+            <DialogDescription>
+              {deleteConfirm?.kind === "batch"
+                ? `This will delete this batch and all ${deleteConfirm.sessionCount} session(s). Dev servers will be stopped and files on disk will be removed.`
+                : "Dev server will be stopped and project files on disk will be removed."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteConfirm(null)}
+              disabled={deleteSession.isPending || deleteBatch.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={confirmDelete}
+              disabled={deleteSession.isPending || deleteBatch.isPending}
+            >
+              {deleteSession.isPending || deleteBatch.isPending ? (
+                <>
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  Deleting…
+                </>
+              ) : (
+                "Delete"
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
   getStarterSystemPrompt,
   getStarterTemplate,
 } from "./starters";
+import { sessionEventManager } from "./events";
 
 // Store running dev server processes by session ID
 const devServerProcesses = new Map<number, ChildProcess>();
@@ -254,6 +255,9 @@ export const startDevServer = async (
 // Helper to kill a process and its children by PID
 const killProcessTree = async (pid: number): Promise<boolean> => {
   return new Promise((resolve) => {
+    const finish = () => resolve(true);
+    const timeout = setTimeout(finish, 5000);
+
     // Use pkill to kill child processes first, then kill the main process
     const pkill = spawn("pkill", ["-P", pid.toString()], {
       stdio: "ignore",
@@ -274,7 +278,8 @@ const killProcessTree = async (pid: number): Promise<boolean> => {
         } catch (e) {
           // Already dead, which is fine
         }
-        resolve(true);
+        clearTimeout(timeout);
+        finish();
       }, 500);
     });
 
@@ -285,7 +290,8 @@ const killProcessTree = async (pid: number): Promise<boolean> => {
       } catch (e) {
         // Already dead
       }
-      resolve(true);
+      clearTimeout(timeout);
+      finish();
     });
   });
 };
@@ -388,3 +394,92 @@ export const isDevServerRunning = (sessionId: number): boolean => {
 export const getRunningDevServerSessions = (): number[] => {
   return Array.from(devServerProcesses.keys());
 };
+
+/** Resolve stored path the same way as at batch creation (handles relative DB values). */
+function resolveSessionDirectory(dir: string): string {
+  if (!dir || !dir.trim()) return "";
+  const trimmed = dir.trim();
+  return path.isAbsolute(trimmed)
+    ? path.normalize(trimmed)
+    : path.resolve(process.cwd(), trimmed);
+}
+
+/**
+ * Directory for the batch under cwd/tmp (parent of each session project dir), or null if not under tmp.
+ */
+export function getBatchDirFromSessionDirectory(
+  sessionDir: string,
+): string | null {
+  const resolved = resolveSessionDirectory(sessionDir);
+  if (!resolved) return null;
+  const parent = path.dirname(resolved);
+  const tmpRoot = path.resolve(process.cwd(), "tmp");
+  const normParent = path.normalize(parent);
+  const normTmp = path.normalize(tmpRoot);
+  if (normParent === normTmp) return null;
+  if (!normParent.startsWith(normTmp + path.sep)) return null;
+  return parent;
+}
+
+/** Best-effort: remove batch folder if it is empty (sibling sessions still present → skip). */
+async function tryRemoveEmptyBatchParent(sessionDirRaw: string): Promise<void> {
+  const batchDir = getBatchDirFromSessionDirectory(sessionDirRaw);
+  if (!batchDir || !fs.existsSync(batchDir)) return;
+  try {
+    const entries = await fs.promises.readdir(batchDir);
+    if (entries.length === 0) {
+      await fs.promises.rm(batchDir, { recursive: true, force: true });
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Remove the batch directory under tmp/ and everything inside (leftovers, non-empty).
+ * Safe only when no sessions remain for that batch.
+ */
+export async function removeBatchDirectoryIfExists(
+  sessionDirRaw: string,
+): Promise<void> {
+  const batchDir = getBatchDirFromSessionDirectory(sessionDirRaw);
+  if (!batchDir || !fs.existsSync(batchDir)) return;
+  await fs.promises.rm(batchDir, { recursive: true, force: true });
+}
+
+/**
+ * Stop SSE + dev server and remove the session project directory from disk.
+ * Caller must delete the DB row afterward.
+ */
+export async function prepareSessionDeletion(
+  sessionId: number,
+): Promise<
+  | { ok: true; sessionDirectory: string }
+  | { ok: false; reason: "not_found" }
+> {
+  const session = await getSession(sessionId);
+  if (!session) {
+    return { ok: false, reason: "not_found" };
+  }
+
+  const sessionDirectory = session.directory;
+
+  sessionEventManager.stopListening(sessionId);
+  try {
+    await stopDevServer(sessionId);
+  } catch (err) {
+    console.error(
+      `[Session ${sessionId}] stopDevServer during deletion:`,
+      err instanceof Error ? err.message : err,
+    );
+  }
+
+  const dir = resolveSessionDirectory(sessionDirectory);
+  if (dir && fs.existsSync(dir)) {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+
+  await tryRemoveEmptyBatchParent(sessionDirectory);
+
+  return { ok: true, sessionDirectory };
+}

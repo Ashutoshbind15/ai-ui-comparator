@@ -386,3 +386,48 @@ export const useStopDevServer = () => {
     },
   });
 };
+
+export const useDeleteSession = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (sessionId: number) => {
+      const { data } = await axios.delete(`${API_BASE}/sessions/${sessionId}`);
+      if (data.success) {
+        return data.data as {
+          sessionId: number;
+          batchId: number | null;
+          batchDeleted: boolean;
+        };
+      }
+      throw new Error(data.error);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["batches"] });
+      queryClient.invalidateQueries({ queryKey: ["sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["ports"] });
+    },
+  });
+};
+
+export const useDeleteBatch = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (batchId: number) => {
+      const { data } = await axios.delete(`${API_BASE}/batches/${batchId}`);
+      if (data.success) {
+        return data.data as {
+          batchId: number;
+          deletedSessionIds: number[];
+        };
+      }
+      throw new Error(data.error);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["batches"] });
+      queryClient.invalidateQueries({ queryKey: ["sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["ports"] });
+    },
+  });
+};
