@@ -3,6 +3,14 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   Select,
   SelectContent,
@@ -25,9 +33,15 @@ import {
   X,
   Layers,
   Search,
+  AlertCircle,
 } from "lucide-react";
 import { useNavigate } from "react-router";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   useModels,
   useCreateBatch,
@@ -124,31 +138,16 @@ export default function Requests() {
     : selectedPrompt?.description || "";
 
   const toggleModel = (id: string, providerId: string) => {
-    // setSelectedModels((prev) =>
-    //   prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id],
-    // );
-
     setSelectedModels((prev) => {
-      let isSelected = false;
-      for (const mod of prev) {
-        if (mod.providerId === providerId && mod.modelId === id)
-          isSelected = true;
-      }
-
+      const isSelected = prev.some(
+        (mod) => mod.modelId === id && mod.providerId === providerId,
+      );
       if (isSelected) {
-        return prev.filter((mod) => {
-          if (mod.modelId === id && mod.providerId === providerId) return false;
-          return true;
-        });
-      } else {
-        return [
-          ...prev,
-          {
-            modelId: id,
-            providerId: providerId,
-          },
-        ];
+        return prev.filter(
+          (mod) => !(mod.modelId === id && mod.providerId === providerId),
+        );
       }
+      return [...prev, { modelId: id, providerId }];
     });
   };
 
@@ -266,11 +265,14 @@ export default function Requests() {
 
   if (isLoading) {
     return (
-      <div className="container py-10 mx-auto max-w-4xl">
-        <div className="flex flex-col items-center justify-center min-h-[400px]">
-          <Loader2 className="w-8 h-8 animate-spin text-primary" />
-          <p className="mt-4 text-muted-foreground">Loading...</p>
+      <div className="container py-10 mx-auto max-w-4xl space-y-6">
+        <div className="space-y-2">
+          <Skeleton className="h-8 w-56" />
+          <Skeleton className="h-4 w-full max-w-xl" />
         </div>
+        <Skeleton className="h-[220px] w-full rounded-xl" />
+        <Skeleton className="h-14 w-full rounded-xl" />
+        <Skeleton className="h-[180px] w-full rounded-xl" />
       </div>
     );
   }
@@ -278,13 +280,15 @@ export default function Requests() {
   if (modelsError || !modelsData?.success) {
     return (
       <div className="container py-10 mx-auto max-w-4xl">
-        <div className="flex flex-col items-center justify-center min-h-[400px]">
-          <p className="text-destructive">
+        <Alert variant="destructive">
+          <AlertCircle className="size-4" />
+          <AlertTitle>Could not load models</AlertTitle>
+          <AlertDescription>
             {modelsError?.message ||
               modelsData?.error ||
               "Failed to load models"}
-          </p>
-        </div>
+          </AlertDescription>
+        </Alert>
       </div>
     );
   }
@@ -348,7 +352,7 @@ export default function Requests() {
 
             {/* Custom Prompt Input */}
             {isCustomPrompt && (
-              <div className="space-y-3 p-4 bg-muted/30 rounded-lg border border-dashed">
+              <div className="space-y-3 rounded-lg border border-dashed bg-muted/30 p-4">
                 <Input
                   value={customPromptTitle}
                   onChange={(e) => setCustomPromptTitle(e.target.value)}
@@ -386,21 +390,28 @@ export default function Requests() {
 
             {/* Prompt Preview (for stored prompts) */}
             {selectedPrompt && !isEditing && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <button
-                    onClick={() => setIsPromptExpanded(!isPromptExpanded)}
-                    className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-                  >
-                    {isPromptExpanded ? (
-                      <ChevronUp className="w-4 h-4" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4" />
-                    )}
-                    <span>
-                      {isPromptExpanded ? "Hide" : "Show"} prompt details
-                    </span>
-                  </button>
+              <Collapsible
+                open={isPromptExpanded}
+                onOpenChange={setIsPromptExpanded}
+                className="space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <CollapsibleTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="gap-2 text-muted-foreground hover:text-foreground"
+                    >
+                      {isPromptExpanded ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                      <span>
+                        {isPromptExpanded ? "Hide" : "Show"} prompt details
+                      </span>
+                    </Button>
+                  </CollapsibleTrigger>
 
                   {!selectedPrompt.isDefault && (
                     <div className="flex items-center gap-1">
@@ -425,19 +436,19 @@ export default function Requests() {
                   )}
                 </div>
 
-                {isPromptExpanded && (
+                <CollapsibleContent>
                   <div className="p-4 bg-muted/50 rounded-lg border text-sm">
                     <pre className="whitespace-pre-wrap font-sans leading-relaxed text-foreground/90">
                       {selectedPrompt.description}
                     </pre>
                   </div>
-                )}
-              </div>
+                </CollapsibleContent>
+              </Collapsible>
             )}
 
             {/* Edit Mode */}
             {selectedPrompt && isEditing && (
-              <div className="space-y-3 p-4 bg-muted/30 rounded-lg border">
+              <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
                 <Input
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
@@ -540,18 +551,24 @@ export default function Requests() {
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-              <Input
-                type="search"
-                value={modelSearch}
-                onChange={(e) => setModelSearch(e.target.value)}
-                placeholder="Search models..."
-                disabled={isSubmitting}
-                className="pl-9"
-                autoComplete="off"
-                spellCheck={false}
-              />
+            <div className="space-y-2">
+              <Label htmlFor="model-search" className="sr-only">
+                Search models
+              </Label>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                <Input
+                  id="model-search"
+                  type="search"
+                  value={modelSearch}
+                  onChange={(e) => setModelSearch(e.target.value)}
+                  placeholder="Search models..."
+                  disabled={isSubmitting}
+                  className="pl-9"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
             </div>
             {availableModels.length === 0 ? (
               <div className="py-8 text-center text-muted-foreground text-sm">
@@ -564,7 +581,7 @@ export default function Requests() {
             ) : (
               <div className="flex flex-wrap gap-2">
                 {filteredModels.map((model: ModelConfig) => {
-                  const isSelected = selectedModels.find(
+                  const isSelected = selectedModels.some(
                     (mod) =>
                       mod.modelId === model.id &&
                       mod.providerId === model.providerId,
@@ -572,38 +589,38 @@ export default function Requests() {
                   return (
                     <button
                       key={`${model.id}-${model.providerId}`}
+                      type="button"
                       onClick={() => toggleModel(model.id, model.providerId)}
                       disabled={isSubmitting}
                       className={`
-                        inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm
-                        border transition-all duration-150 select-none
+                        inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm
+                        transition-all duration-150 select-none
                         ${
                           isSelected
-                            ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                            : "bg-background hover:bg-muted border-border hover:border-primary/50"
+                            ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                            : "border-border bg-background hover:border-primary/50 hover:bg-muted"
                         }
-                        disabled:opacity-50 disabled:cursor-not-allowed
+                        disabled:cursor-not-allowed disabled:opacity-50
                       `}
                     >
                       <span
                         className={`
-                          w-4 h-4 rounded border flex items-center justify-center shrink-0
-                          transition-colors duration-150
+                          flex size-4 shrink-0 items-center justify-center rounded border transition-colors duration-150
                           ${
                             isSelected
-                              ? "bg-primary-foreground/20 border-primary-foreground/30"
+                              ? "border-primary-foreground/30 bg-primary-foreground/20"
                               : "border-muted-foreground/30"
                           }
                         `}
                       >
-                        {isSelected && <Check className="w-3 h-3" />}
+                        {isSelected && <Check className="size-3" />}
                       </span>
                       <span className="font-medium">{model.modelName}</span>
                       <Badge
                         variant="secondary"
-                        className={`text-[10px] px-1.5 py-0 ${
+                        className={`px-1.5 py-0 text-[10px] ${
                           isSelected
-                            ? "bg-primary-foreground/20 text-primary-foreground border-0"
+                            ? "border-0 bg-primary-foreground/20 text-primary-foreground"
                             : ""
                         }`}
                       >

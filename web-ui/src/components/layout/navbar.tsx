@@ -1,5 +1,10 @@
 import { Link, useLocation } from "react-router";
-import { cn } from "@/lib/utils";
+import {
+  NavigationMenu,
+  NavigationMenuItem,
+  NavigationMenuLink,
+  NavigationMenuList,
+} from "@/components/ui/navigation-menu";
 
 const Navbar = () => {
   const location = useLocation();
@@ -17,25 +22,23 @@ const Navbar = () => {
         <div className="mr-4 hidden md:flex">
           <Link to="/" className="mr-6 flex items-center space-x-2">
             <span className="hidden font-bold sm:inline-block">
-              AI Agent Evaluator
+              AI UI Comparator
             </span>
           </Link>
-          <nav className="flex items-center space-x-6 text-sm font-medium">
-            {navItems.map((item) => (
-              <Link
-                key={item.path}
-                to={item.path}
-                className={cn(
-                  "transition-colors hover:text-foreground/80",
-                  currentPath === item.path
-                    ? "text-foreground"
-                    : "text-foreground/60",
-                )}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
+          <NavigationMenu>
+            <NavigationMenuList className="gap-1">
+              {navItems.map((item) => (
+                <NavigationMenuItem key={item.path}>
+                  <NavigationMenuLink
+                    asChild
+                    active={currentPath === item.path}
+                  >
+                    <Link to={item.path}>{item.label}</Link>
+                  </NavigationMenuLink>
+                </NavigationMenuItem>
+              ))}
+            </NavigationMenuList>
+          </NavigationMenu>
         </div>
       </div>
     </header>

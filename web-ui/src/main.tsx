@@ -7,6 +7,7 @@ import Runs from "./pages/Runs.tsx";
 import Layout from "./components/layout/index.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "./components/ui/sonner.tsx";
+import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 
 const queryClient = new QueryClient();
 
@@ -21,6 +22,7 @@ createRoot(document.getElementById("root")!).render(
         </Route>
       </Routes>
       <Toaster />
+      <ReactQueryDevtools />
     </QueryClientProvider>
   </BrowserRouter>,
 );
