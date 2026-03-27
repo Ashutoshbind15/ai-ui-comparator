@@ -24,6 +24,7 @@ import {
   Save,
   X,
   Layers,
+  Search,
 } from "lucide-react";
 import { useNavigate } from "react-router";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -55,6 +56,8 @@ export default function Requests() {
   const [isPromptExpanded, setIsPromptExpanded] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedStarterId, setSelectedStarterId] = useState("");
+  const [modelSearch, setModelSearch] = useState("");
+  const [debouncedModelSearch, setDebouncedModelSearch] = useState("");
 
   // Edit mode state
   const [editingPromptId, setEditingPromptId] = useState<number | null>(null);
@@ -75,6 +78,14 @@ export default function Requests() {
   const deletePrompt = useDeletePrompt();
 
   const availableModels = modelsData?.models || [];
+  const filteredModels = useMemo(() => {
+    const q = debouncedModelSearch.trim().toLowerCase();
+    if (!q) return availableModels;
+    return availableModels.filter((m) => {
+      const hay = `${m.modelName} ${m.providerName} ${m.id} ${m.providerId}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [availableModels, debouncedModelSearch]);
   const availableStarters = startersData || [];
 
   useEffect(() => {
@@ -84,6 +95,11 @@ export default function Requests() {
       return availableStarters[0].id;
     });
   }, [availableStarters]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedModelSearch(modelSearch), 200);
+    return () => window.clearTimeout(t);
+  }, [modelSearch]);
   const storedPrompts = useMemo(
     () => promptsData?.prompts || [],
     [promptsData?.prompts],
@@ -523,14 +539,31 @@ export default function Requests() {
               </span>
             </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+              <Input
+                type="search"
+                value={modelSearch}
+                onChange={(e) => setModelSearch(e.target.value)}
+                placeholder="Search models..."
+                disabled={isSubmitting}
+                className="pl-9"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </div>
             {availableModels.length === 0 ? (
               <div className="py-8 text-center text-muted-foreground text-sm">
                 No models available
               </div>
+            ) : filteredModels.length === 0 ? (
+              <div className="py-8 text-center text-muted-foreground text-sm">
+                No models match &ldquo;{debouncedModelSearch.trim()}&rdquo;
+              </div>
             ) : (
               <div className="flex flex-wrap gap-2">
-                {availableModels.map((model: ModelConfig) => {
+                {filteredModels.map((model: ModelConfig) => {
                   const isSelected = selectedModels.find(
                     (mod) =>
                       mod.modelId === model.id &&
