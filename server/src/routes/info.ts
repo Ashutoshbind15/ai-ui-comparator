@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { getProviders } from "../utils";
 import { opencodeClient } from "../lib";
-import { getAvailablePorts, getUsedPorts } from "../data/access";
+import { getPortStatus } from "../ports";
 import { listStarterTemplates, toPublicStarterTemplate } from "../starters";
 
 const router: Router = Router();
@@ -39,19 +39,10 @@ router.get("/modelconfigs", async (req, res) => {
   });
 });
 
-// Get available ports
 router.get("/ports/available", async (req, res) => {
   try {
-    const available = await getAvailablePorts();
-    const used = await getUsedPorts();
-    res.json({
-      success: true,
-      data: {
-        available,
-        used,
-        total: available.length + used.length,
-      },
-    });
+    const status = await getPortStatus();
+    res.json({ success: true, data: status });
   } catch (error) {
     const errorMessage =
       error instanceof Error ? error.message : "Unknown error";

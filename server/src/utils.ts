@@ -2,7 +2,8 @@ import type { OpencodeClient } from "@opencode-ai/sdk";
 import fs from "fs";
 import path from "path";
 import { spawn, ChildProcess } from "child_process";
-import { updateDevServerStatus, getSession } from "./data/access";
+import { getSession } from "./data/access";
+import { getSessionPort, releasePort } from "./ports";
 import {
   type StarterTemplateId,
   getStarterSystemPrompt,
@@ -15,8 +16,30 @@ import {
   resolveSessionPathForDbSession,
 } from "./session-paths";
 
-// Store running dev server processes by session ID
-const devServerProcesses = new Map<number, ChildProcess>();
+// ==================== IN-MEMORY DEV SERVER STATE ====================
+
+export type DevServerStatus = "stopped" | "starting" | "running" | "error";
+
+interface DevServerEntry {
+  process: ChildProcess;
+  status: DevServerStatus;
+}
+
+const devServers = new Map<number, DevServerEntry>();
+
+export function getDevServerStatus(sessionId: number): DevServerStatus {
+  return devServers.get(sessionId)?.status ?? "stopped";
+}
+
+export function getRunningDevServerSessionIds(): number[] {
+  const ids: number[] = [];
+  for (const [id, entry] of devServers) {
+    if (entry.status === "running" || entry.status === "starting") {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
 
 export const createOpencodeSession = async (
   client: OpencodeClient,
@@ -135,6 +158,16 @@ export const configureSubDirectory = async (
 
   await fs.promises.cp(starter.templatePath, projectDir, { recursive: true });
 
+  // Isolate from parent git repo so opencode treats this as its own project
+  await runCommand("git", ["init"], projectDir);
+  await runCommand("git", ["add", "."], projectDir);
+  await runCommand(
+    "git",
+    ["commit", "-m", "initial", "--allow-empty"],
+    projectDir,
+    { ...process.env, GIT_AUTHOR_NAME: "init", GIT_AUTHOR_EMAIL: "init@init", GIT_COMMITTER_NAME: "init", GIT_COMMITTER_EMAIL: "init@init" },
+  );
+
   for (const relativePath of starter.setup.cleanupPaths ?? []) {
     const targetPath = path.join(projectDir, relativePath);
     if (fs.existsSync(targetPath)) {
@@ -152,52 +185,45 @@ export const configureSubDirectory = async (
 
 // ==================== DEV SERVER MANAGEMENT ====================
 
-// Start a dev server for a session on a specific port
 export const startDevServer = async (
   sessionId: number,
   directory: string,
   port: number,
 ): Promise<{ success: boolean; error?: string }> => {
-  // Check if process already running for this session
-  if (devServerProcesses.has(sessionId)) {
-    return { success: true }; // Already running
+  if (devServers.has(sessionId)) {
+    return { success: true };
   }
 
   assertInsideWorkspaceRoot(directory);
 
   if (!fs.existsSync(directory)) {
-    await updateDevServerStatus(sessionId, "error");
+    devServers.set(sessionId, { process: null!, status: "error" });
     return { success: false, error: `Directory not found: ${directory}` };
   }
-
-  // Mark dev server as starting NOW (when we actually start it)
-  await updateDevServerStatus(sessionId, "starting");
 
   return new Promise((resolve) => {
     try {
       const child = spawn("pnpm", ["dev", "--port", port.toString()], {
         cwd: directory,
         stdio: ["ignore", "pipe", "pipe"],
-        detached: true, // Create own process group so we can kill the whole tree
+        detached: true,
       });
 
-      devServerProcesses.set(sessionId, child);
+      devServers.set(sessionId, { process: child, status: "starting" });
 
-      // Track if we've resolved yet
       let resolved = false;
 
-      // Listen for output to detect when server is ready
-      child.stdout?.on("data", async (data) => {
+      child.stdout?.on("data", (data) => {
         const output = data.toString();
         console.log(`[Session ${sessionId}] stdout:`, output);
 
-        // Vite outputs "Local:" when the server is ready
         if (
           !resolved &&
           (output.includes("Local:") || output.includes("localhost"))
         ) {
           resolved = true;
-          await updateDevServerStatus(sessionId, "running", child.pid);
+          const entry = devServers.get(sessionId);
+          if (entry) entry.status = "running";
           resolve({ success: true });
         }
       });
@@ -206,33 +232,30 @@ export const startDevServer = async (
         console.error(`[Session ${sessionId}] stderr:`, data.toString());
       });
 
-      child.on("error", async (error) => {
+      child.on("error", (error) => {
         console.error(`[Session ${sessionId}] Process error:`, error);
-        devServerProcesses.delete(sessionId);
-        await updateDevServerStatus(sessionId, "error");
+        devServers.delete(sessionId);
+        releasePort(sessionId);
         if (!resolved) {
           resolved = true;
           resolve({ success: false, error: error.message });
         }
       });
 
-      child.on("close", async (code) => {
+      child.on("close", (code) => {
         console.log(`[Session ${sessionId}] Process exited with code ${code}`);
-        devServerProcesses.delete(sessionId);
-        // Only update to stopped if it was running, not if it errored
-        const currentStatus = code === 0 ? "stopped" : "error";
-        await updateDevServerStatus(sessionId, currentStatus);
+        devServers.delete(sessionId);
+        releasePort(sessionId);
       });
 
-      // Timeout for server startup
-      setTimeout(async () => {
+      setTimeout(() => {
         if (!resolved) {
           resolved = true;
-          // Assume it's running even if we didn't see the magic string
-          await updateDevServerStatus(sessionId, "running", child.pid);
+          const entry = devServers.get(sessionId);
+          if (entry) entry.status = "running";
           resolve({ success: true });
         }
-      }, 10000); // 10 second timeout
+      }, 10000);
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : "Unknown error";
@@ -241,52 +264,8 @@ export const startDevServer = async (
   });
 };
 
-// Helper to kill a process and its children by PID
-const killProcessTree = async (pid: number): Promise<boolean> => {
-  return new Promise((resolve) => {
-    const finish = () => resolve(true);
-    const timeout = setTimeout(finish, 5000);
-
-    // Use pkill to kill child processes first, then kill the main process
-    const pkill = spawn("pkill", ["-P", pid.toString()], {
-      stdio: "ignore",
-    });
-
-    pkill.on("close", () => {
-      // Now kill the main process
-      try {
-        process.kill(pid, "SIGTERM");
-      } catch (e) {
-        // Process might already be dead
-      }
-
-      // Give it a moment, then force kill
-      setTimeout(() => {
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch (e) {
-          // Already dead, which is fine
-        }
-        clearTimeout(timeout);
-        finish();
-      }, 500);
-    });
-
-    pkill.on("error", () => {
-      // pkill failed, try direct kill
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch (e) {
-        // Already dead
-      }
-      clearTimeout(timeout);
-      finish();
-    });
-  });
-};
-
 // Helper to kill any process using a specific port
-const killProcessOnPort = async (port: number): Promise<boolean> => {
+export const killProcessOnPort = async (port: number): Promise<boolean> => {
   return new Promise((resolve) => {
     // Use fuser to find and kill processes on the port
     const fuser = spawn("fuser", ["-k", `${port}/tcp`], {
@@ -308,80 +287,41 @@ const killProcessOnPort = async (port: number): Promise<boolean> => {
   });
 };
 
-// Stop a dev server for a session
 export const stopDevServer = async (sessionId: number): Promise<boolean> => {
-  const proc = devServerProcesses.get(sessionId);
+  const entry = devServers.get(sessionId);
+  const port = getSessionPort(sessionId);
 
-  // First, try to get session info from DB for the PID and port
-  const session = await getSession(sessionId);
-  const dbPid = session?.devServerPid;
-  const port = session?.port;
-
-  // Track if we've done cleanup
-  let cleanedUp = false;
-  const cleanup = async () => {
-    if (cleanedUp) return;
-    cleanedUp = true;
-    devServerProcesses.delete(sessionId);
-    await updateDevServerStatus(sessionId, "stopped", null);
-  };
-
-  // Strategy 1: Kill the tracked process group if we have it
-  if (proc && proc.pid) {
+  if (entry?.process?.pid) {
     console.log(
-      `[Session ${sessionId}] Killing tracked process group (PID: ${proc.pid})`,
+      `[Session ${sessionId}] Killing tracked process group (PID: ${entry.process.pid})`,
     );
     try {
-      // Kill the entire process group (negative PID kills the group)
-      // This works because we spawn with detached: true
-      process.kill(-proc.pid, "SIGTERM");
-    } catch (e) {
-      console.log(
-        `[Session ${sessionId}] SIGTERM to group failed, trying SIGKILL`,
-      );
+      process.kill(-entry.process.pid, "SIGTERM");
+    } catch {
       try {
-        process.kill(-proc.pid, "SIGKILL");
-      } catch (e2) {
-        // Group might already be dead
+        process.kill(-entry.process.pid, "SIGKILL");
+      } catch {
+        // already dead
       }
     }
 
-    // Give it a moment to die
     await new Promise((r) => setTimeout(r, 500));
 
-    // Force kill if still alive
     try {
-      process.kill(-proc.pid, "SIGKILL");
-    } catch (e) {
-      // Already dead, which is fine
+      process.kill(-entry.process.pid, "SIGKILL");
+    } catch {
+      // already dead
     }
   }
 
-  // Strategy 2: Kill by stored PID from database (for server restarts)
-  if (dbPid) {
-    console.log(`[Session ${sessionId}] Killing by stored PID: ${dbPid}`);
-    await killProcessTree(dbPid);
-  }
-
-  // Strategy 3: ALWAYS try to kill any process on the port (safety net)
-  // This ensures we clean up even if strategies 1 & 2 missed something
   if (port) {
     console.log(`[Session ${sessionId}] Killing processes on port: ${port}`);
     await killProcessOnPort(port);
   }
 
-  await cleanup();
+  devServers.delete(sessionId);
+  releasePort(sessionId);
   return true;
-};
-
-// Check if a dev server is running for a session
-export const isDevServerRunning = (sessionId: number): boolean => {
-  return devServerProcesses.has(sessionId);
-};
-
-// Get all running dev server session IDs
-export const getRunningDevServerSessions = (): number[] => {
-  return Array.from(devServerProcesses.keys());
 };
 
 /** Best-effort: remove batch folder if it is empty (sibling sessions still present → skip). */

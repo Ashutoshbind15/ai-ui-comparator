@@ -9,12 +9,13 @@ import {
   deleteSessionRowOnly,
   deleteBatchRowOnly,
 } from "../data/access";
-import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
+import { prepareSessionDeletion, removeBatchDirectoryIfExists, getDevServerStatus } from "../utils";
 import {
   type StarterTemplateId,
   parseStarterTemplateId,
 } from "../starters";
 import { triggerSessionRun } from "./sessions";
+import { getSessionPort } from "../ports";
 
 const router: Router = Router();
 
@@ -211,7 +212,6 @@ router.post("/batches/:id/run", async (req, res) => {
           return {
             sessionId: s.id,
             status: "started" as const,
-            port: r.port,
           };
         }
         return {
@@ -323,7 +323,14 @@ router.get("/batches/:id", async (req, res) => {
     }
     res.json({
       success: true,
-      data: batch,
+      data: {
+        ...batch,
+        sessions: batch.sessions.map((s) => ({
+          ...s,
+          port: getSessionPort(s.id),
+          devServerStatus: getDevServerStatus(s.id),
+        })),
+      },
     });
   } catch (error) {
     const errorMessage =

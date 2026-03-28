@@ -7,6 +7,7 @@ import batchesRoutes from "./routes/batches";
 import sessionsRoutes from "./routes/sessions";
 import promptsRoutes from "./routes/prompts";
 import eventsRoutes from "./routes/events";
+import devtoolsRoutes from "./routes/devtools";
 
 const app = express();
 app.use(express.json());
@@ -21,6 +22,7 @@ app.use("/", batchesRoutes);
 app.use("/", sessionsRoutes);
 app.use("/", promptsRoutes);
 app.use("/", eventsRoutes);
+app.use("/", devtoolsRoutes);
 
 try {
   validateSessionWorkRootAtStartup();

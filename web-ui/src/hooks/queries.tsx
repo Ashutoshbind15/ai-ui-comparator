@@ -28,7 +28,6 @@ export interface Session {
   error: string | null;
   port: number | null;
   devServerStatus: DevServerStatus;
-  devServerPid: number | null;
 }
 
 export interface BatchWithoutSessions {
@@ -352,7 +351,7 @@ export const useAddBatchSessions = () => {
 export type RunBatchResponse = {
   batchId: number;
   results: (
-    | { sessionId: number; status: "started"; port: number }
+    | { sessionId: number; status: "started" }
     | { sessionId: number; status: "failed"; error: string }
   )[];
   skippedNotRunnable: number;
@@ -507,6 +506,62 @@ export const useDeleteBatch = () => {
       queryClient.invalidateQueries({ queryKey: ["batches"] });
       queryClient.invalidateQueries({ queryKey: ["sessions"] });
       queryClient.invalidateQueries({ queryKey: ["ports"] });
+    },
+  });
+};
+
+// ==================== DEVTOOLS ====================
+
+export type PortEntry =
+  | { port: number; status: "free" }
+  | {
+      port: number;
+      status: "session";
+      sessionId: number;
+      modelId: string;
+      providerId: string;
+      batchId: number | null;
+      devServerStatus: string;
+    }
+  | { port: number; status: "orphan" };
+
+export interface DevtoolsPorts {
+  range: { start: number; end: number };
+  ports: PortEntry[];
+}
+
+export const useDevtoolsPorts = () => {
+  return useQuery({
+    queryKey: ["devtools", "ports"],
+    queryFn: async () => {
+      const { data } = await axios.get(`${API_BASE}/devtools/ports`);
+      if (data.success) {
+        return data.data as DevtoolsPorts;
+      }
+      throw new Error(data.error);
+    },
+    refetchInterval: 3000,
+  });
+};
+
+export const useKillPort = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (port: number) => {
+      const { data } = await axios.post(
+        `${API_BASE}/devtools/ports/${port}/kill`,
+      );
+      if (data.success) {
+        return data.data;
+      }
+      throw new Error(data.error);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["devtools"] });
+      queryClient.invalidateQueries({ queryKey: ["ports"] });
+      queryClient.invalidateQueries({ queryKey: ["sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["batches"] });
     },
   });
 };

@@ -5,6 +5,8 @@ import {
   prompt,
   startDevServer,
   stopDevServer,
+  getDevServerStatus,
+  getRunningDevServerSessionIds,
 } from "../utils";
 import { opencodeClient } from "../lib";
 import {
@@ -14,42 +16,43 @@ import {
 import {
   updateSessionStatus,
   setOpencodeSessionId,
-  reservePort,
-  releasePort,
   getSession,
-  getRunningSessions,
+  getSessionsByIds,
   getBatchById,
   deleteSessionAfterCleanup,
 } from "../data/access";
+import { findAndReservePort, releasePort, getSessionPort } from "../ports";
 import { sessionEventManager } from "../events";
 import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
 import { resolveSessionAbsolutePath } from "../session-paths";
 
 const router: Router = Router();
 
+/** Enrich a session row from the DB with ephemeral dev-server state. */
+function withDevServerState<T extends { id: number }>(
+  session: T,
+): T & { port: number | null; devServerStatus: string } {
+  return {
+    ...session,
+    port: getSessionPort(session.id),
+    devServerStatus: getDevServerStatus(session.id),
+  };
+}
+
 /**
- * Runs the full lifecycle for a single agent session with dev server:
- * 1. Setup directory (async, can be slow)
- * 2. Create opencode session
- * 3. Update DB session to ready
- * 4. Run prompt
- * 5. Start dev server
- *
- * Handles failures at each stage and updates DB accordingly.
+ * Runs the full lifecycle for a single agent session with dev server.
+ * Port allocation is deferred until the dev server actually needs to start.
  */
 async function runAgentSessionWithDevServer(
   sessionId: number,
   modelConfig: { providerId: string; id: string },
   message: string,
   codePath: string,
-  port: number,
   starterTemplate: StarterTemplateId,
 ) {
   try {
-    // Step 1: Setup directory (this can be slow)
     await configureSubDirectory(codePath, starterTemplate);
 
-    // Step 2: Create opencode session
     const opencodeSession = await createOpencodeSession(
       opencodeClient,
       codePath,
@@ -60,21 +63,15 @@ async function runAgentSessionWithDevServer(
         "setup_failed",
         `Failed to create opencode session: ${opencodeSession.error}`,
       );
-      await releasePort(sessionId);
       return;
     }
 
-    // Step 3: Set opencode session ID and mark session as ready
     await setOpencodeSessionId(sessionId, opencodeSession.data.id);
     await updateSessionStatus(sessionId, "ready");
-
-    // Step 4: Start prompting
     await updateSessionStatus(sessionId, "prompting");
 
-    // Step 5: Start event listener before prompting so SSE clients get events
     sessionEventManager.startListening(sessionId, codePath);
 
-    // Step 6: Run the prompt
     try {
       await prompt(
         opencodeClient,
@@ -86,43 +83,41 @@ async function runAgentSessionWithDevServer(
         starterTemplate,
       );
     } finally {
-      // Always stop the event listener when prompting ends
       sessionEventManager.stopListening(sessionId);
     }
 
-    // Step 7: Mark session as completed
     await updateSessionStatus(sessionId, "completed");
 
-    // Step 8: Start dev server
+    const port = await findAndReservePort(sessionId);
+    if (!port) {
+      console.error(
+        `No available port for session ${sessionId} — skipping dev server`,
+      );
+      return;
+    }
+
     const devServerResult = await startDevServer(sessionId, codePath, port);
     if (!devServerResult.success) {
       console.error(
         `Failed to start dev server for session ${sessionId}:`,
         devServerResult.error,
       );
-      // Dev server status is already set to "error" in startDevServer
-      // Release the port since the dev server isn't using it
-      await releasePort(sessionId);
+      releasePort(sessionId);
     }
   } catch (error) {
     const errorMessage =
       error instanceof Error ? error.message : "Unknown error";
     console.error(`Session ${sessionId} failed:`, errorMessage);
 
-    // Update session to failed state and release port
     await updateSessionStatus(sessionId, "failed", errorMessage);
-    await releasePort(sessionId);
+    releasePort(sessionId);
   }
 }
 
 export type TriggerSessionRunResult =
-  | { ok: true; sessionId: number; port: number }
+  | { ok: true; sessionId: number }
   | { ok: false; error: string; statusCode: number };
 
-/**
- * Validates, reserves a port, and kicks off the async agent + dev server pipeline.
- * Used by POST /sessions/:id/run and POST /batches/:id/run.
- */
 export async function triggerSessionRun(
   sessionId: number,
   message?: string,
@@ -152,10 +147,8 @@ export async function triggerSessionRun(
     };
   }
 
-  if (
-    session.devServerStatus === "running" ||
-    session.devServerStatus === "starting"
-  ) {
+  const devStatus = getDevServerStatus(sessionId);
+  if (devStatus === "running" || devStatus === "starting") {
     return {
       ok: false,
       error: "Session dev server is already running or starting",
@@ -174,11 +167,6 @@ export async function triggerSessionRun(
     };
   }
 
-  const port = await reservePort(sessionId);
-  if (!port) {
-    return { ok: false, error: "No available ports", statusCode: 503 };
-  }
-
   const codePath = resolveSessionAbsolutePath({
     sessionId: session.id,
     batchId: session.batchId,
@@ -192,22 +180,22 @@ export async function triggerSessionRun(
     { providerId: session.providerId, id: session.modelId },
     promptMessage,
     codePath,
-    port,
     starterTemplate,
   ).catch((e) => {
     console.error(`Unexpected error in session ${sessionId}:`, e);
   });
 
-  return { ok: true, sessionId, port };
+  return { ok: true, sessionId };
 }
 
-// Get all running sessions (dev server running)
+// Running sessions — sourced from in-memory state, enriched from DB
 router.get("/sessions/running", async (req, res) => {
   try {
-    const running = await getRunningSessions();
+    const runningIds = getRunningDevServerSessionIds();
+    const rows = await getSessionsByIds(runningIds);
     res.json({
       success: true,
-      data: running,
+      data: rows.map(withDevServerState),
     });
   } catch (error) {
     const errorMessage =
@@ -216,7 +204,6 @@ router.get("/sessions/running", async (req, res) => {
   }
 });
 
-// Delete a session (stop dev server, remove files, delete DB row; empty batch removed)
 router.delete("/sessions/:id", async (req, res) => {
   const sessionId = parseInt(req.params.id);
   if (isNaN(sessionId)) {
@@ -259,7 +246,6 @@ router.delete("/sessions/:id", async (req, res) => {
   }
 });
 
-// Get a specific session by ID
 router.get("/sessions/:id", async (req, res) => {
   const sessionId = parseInt(req.params.id);
   if (isNaN(sessionId)) {
@@ -277,7 +263,7 @@ router.get("/sessions/:id", async (req, res) => {
     }
     res.json({
       success: true,
-      data: session,
+      data: withDevServerState(session),
     });
   } catch (error) {
     const errorMessage =
@@ -286,7 +272,6 @@ router.get("/sessions/:id", async (req, res) => {
   }
 });
 
-// Run a session: setup directory, reserve port, run prompt, start dev server
 router.post("/sessions/:id/run", async (req, res) => {
   const sessionId = parseInt(req.params.id);
   if (isNaN(sessionId)) {
@@ -309,7 +294,6 @@ router.post("/sessions/:id/run", async (req, res) => {
       success: true,
       data: {
         sessionId: result.sessionId,
-        port: result.port,
         status: "starting",
         message: "Session setup started",
       },
@@ -321,7 +305,6 @@ router.post("/sessions/:id/run", async (req, res) => {
   }
 });
 
-// Start dev server for a session (if already setup)
 router.post("/sessions/:id/start-dev", async (req, res) => {
   const sessionId = parseInt(req.params.id);
   if (isNaN(sessionId)) {
@@ -338,23 +321,19 @@ router.post("/sessions/:id/start-dev", async (req, res) => {
         .json({ success: false, error: "Session not found" });
     }
 
-    // Check if session is already running
-    if (
-      session.devServerStatus === "running" ||
-      session.devServerStatus === "starting"
-    ) {
+    const devStatus = getDevServerStatus(sessionId);
+    if (devStatus === "running" || devStatus === "starting") {
       return res.json({
         success: true,
         data: {
           sessionId,
-          port: session.port,
-          status: session.devServerStatus,
+          port: getSessionPort(sessionId),
+          status: devStatus,
         },
       });
     }
 
-    // Reserve a port
-    const port = await reservePort(sessionId);
+    const port = await findAndReservePort(sessionId);
     if (!port) {
       return res.status(503).json({
         success: false,
@@ -370,10 +349,9 @@ router.post("/sessions/:id/start-dev", async (req, res) => {
       modelId: session.modelId,
     });
 
-    // Start the dev server
     const result = await startDevServer(sessionId, codePath, port);
     if (!result.success) {
-      await releasePort(sessionId);
+      releasePort(sessionId);
       return res.status(500).json({
         success: false,
         error: result.error || "Failed to start dev server",
@@ -395,7 +373,6 @@ router.post("/sessions/:id/start-dev", async (req, res) => {
   }
 });
 
-// Stop dev server for a session
 router.post("/sessions/:id/stop-dev", async (req, res) => {
   const sessionId = parseInt(req.params.id);
   if (isNaN(sessionId)) {
@@ -413,7 +390,6 @@ router.post("/sessions/:id/stop-dev", async (req, res) => {
     }
 
     await stopDevServer(sessionId);
-    await releasePort(sessionId);
 
     res.json({
       success: true,

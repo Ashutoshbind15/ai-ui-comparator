@@ -12,8 +12,8 @@ import {
 export const prompts = pgTable("prompts", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
   title: text().notNull(),
-  description: text().notNull(), // The actual prompt to be sent
-  isDefault: boolean().notNull().default(false), // Mark as a default/starter prompt
+  description: text().notNull(),
+  isDefault: boolean().notNull().default(false),
   createdAt: timestamp().notNull().defaultNow(),
   updatedAt: timestamp().notNull().defaultNow(),
 });
@@ -30,17 +30,10 @@ export const sessionStatusEnum = pgEnum("session_status", [
   "failed",
 ]);
 
-export const devServerStatusEnum = pgEnum("dev_server_status", [
-  "stopped",
-  "starting",
-  "running",
-  "error",
-]);
-
 export const batches = pgTable("batches", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
   name: text(),
-  prompt: text(), // Store the prompt for the batch
+  prompt: text(),
   createdAt: timestamp().notNull().defaultNow(),
 });
 
@@ -57,8 +50,4 @@ export const sessions = pgTable("sessions", {
     .default("react-ts-vite-tailwind-v4"),
   status: sessionStatusEnum().notNull().default("uninitialized"),
   error: text(),
-  // Port management
-  port: integer(), // Assigned port for dev server (null if not assigned)
-  devServerStatus: devServerStatusEnum().notNull().default("stopped"),
-  devServerPid: integer(), // Process ID of the dev server (for cleanup)
 });
