@@ -62,30 +62,3 @@ export const sessions = pgTable("sessions", {
   devServerStatus: devServerStatusEnum().notNull().default("stopped"),
   devServerPid: integer(), // Process ID of the dev server (for cleanup)
 });
-
-export const turns = pgTable("turns", {
-  id: integer().primaryKey().generatedAlwaysAsIdentity(),
-  startTime: timestamp().notNull(),
-  status: text("status", {
-    enum: ["pending", "completed", "failed"],
-  })
-    .notNull()
-    .default("pending"),
-  error: text(),
-  endTime: timestamp(),
-  sessionId: integer().references(() => sessions.id, { onDelete: "cascade" }),
-});
-
-export const providerConfigs = pgTable("provider_configs", {
-  id: integer().primaryKey().generatedAlwaysAsIdentity(),
-  providerId: text().notNull(),
-  apiKey: text().notNull(),
-  name: text(),
-});
-
-export const conversations = pgTable("conversations", {
-  role: text().notNull(),
-  message: text().notNull(),
-  sessionId: integer().references(() => sessions.id, { onDelete: "cascade" }),
-  createdAt: timestamp().notNull().defaultNow(),
-});

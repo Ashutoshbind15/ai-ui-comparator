@@ -64,7 +64,7 @@ Alternative isolated execution mode for production-like environments.
 ## Database Schema
 
 ```
-batches (1) ──▶ (N) sessions (1) ──▶ (N) turns
+batches (1) ──▶ (N) sessions
 ```
 
 ### Tables
@@ -78,11 +78,7 @@ batches (1) ──▶ (N) sessions (1) ──▶ (N) turns
 - `id`, `batchId`, `modelId`, `providerId`
 - `status`: uninitialized → setup_pending → ready → prompting → completed/failed
 - `devServerStatus`: stopped → starting → running → error
-- `port`, `devServerPid`, `directory`, `opencodeSessionId`
-
-**turns** - Prompt/response cycles within a session
-
-- `id`, `sessionId`, `startTime`, `endTime`, `status`, `error`
+- `port`, `devServerPid`, `starterTemplate`, `opencodeSessionId`
 
 ## API Endpoints
 
@@ -162,8 +158,6 @@ TEMPLATE=               # e.g., "react-ts-vite-tailwind-v4"
 
 ```yaml
 postgres: # Database (port 5432)
-redis: # Future: job queues (port 6379)
-coderunner: # Container execution mode (port 5173)
 ```
 
 ## Frontend (`web-ui/`)
@@ -191,7 +185,7 @@ React app with:
 ### Debug a failed session
 
 1. Check `sessions.error` in DB
-2. Check `turns` table for specific failure point
+2. Check session `status` and `error` for the failure point
 3. Look at `server/tmp/{provider}-{model}/` for generated code
 
 ## File Structure Summary

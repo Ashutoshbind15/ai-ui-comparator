@@ -1,6 +1,6 @@
 import { eq, isNull, and, desc, sql, count } from "drizzle-orm";
 import { db } from "../db";
-import { batches, sessions, turns, prompts } from "../db/schema";
+import { batches, sessions, prompts } from "../db/schema";
 import type { StarterTemplateId } from "../../starters";
 // ==================== PROMPT MANAGEMENT ====================
 
@@ -263,54 +263,6 @@ export const setOpencodeSessionId = async (
     throw new Error("Failed to update session");
   }
   return session;
-};
-
-export const createTurn = async (sessionId: number, currentTime: Date) => {
-  const [turn] = await db
-    .insert(turns)
-    .values({
-      sessionId,
-      startTime: currentTime,
-    })
-    .returning();
-  if (!turn) {
-    throw new Error("Failed to create turn");
-  }
-  return turn;
-};
-
-const getTurn = async (sessionId: number) => {
-  const [turn] = await db
-    .select()
-    .from(turns)
-    .where(eq(turns.sessionId, sessionId))
-    .limit(1);
-  if (!turn) {
-    throw new Error("Turn not found");
-  }
-  return turn;
-};
-
-// for now, we're having single turns, on multi-turn support, update accordingly
-export const updateSingularTurn = async (
-  sessionId: number,
-  status: "pending" | "completed" | "failed",
-  error?: string,
-  endTime?: Date,
-) => {
-  const [turn] = await db
-    .update(turns)
-    .set({
-      status,
-      error,
-      endTime,
-    })
-    .where(eq(turns.sessionId, sessionId))
-    .returning();
-  if (!turn) {
-    throw new Error("Failed to update turn");
-  }
-  return turn;
 };
 
 // ==================== BATCH MANAGEMENT ====================

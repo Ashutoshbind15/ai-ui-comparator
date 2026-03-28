@@ -16,28 +16,5 @@ services:
       timeout: 5s
       retries: 5
 
-  redis:
-    image: redis:alpine
-    container_name: ai-ui-comparator-opencode-redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-
-  # add when stable
-
-  # coderunner:
-  #   build:
-  #     context: ./images/coderunner
-  #   container_name: ai-ui-battle-coderunner
-  #   env_file:
-  #     - .env
-  #   ports:
-  #     - "5173:5173"
-  #   depends_on:
-  #     - redis
-  #
-
 volumes:
   postgres_data:
-  redis_data:

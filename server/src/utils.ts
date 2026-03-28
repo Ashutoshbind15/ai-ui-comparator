@@ -2,11 +2,7 @@ import type { OpencodeClient } from "@opencode-ai/sdk";
 import fs from "fs";
 import path from "path";
 import { spawn, ChildProcess } from "child_process";
-import {
-  updateSingularTurn,
-  updateDevServerStatus,
-  getSession,
-} from "./data/access";
+import { updateDevServerStatus, getSession } from "./data/access";
 import {
   type StarterTemplateId,
   getStarterSystemPrompt,
@@ -49,7 +45,6 @@ export const getProviders = async (client: OpencodeClient) => {
 export const prompt = async (
   client: OpencodeClient,
   opencodeSessionId: string,
-  dbSessionId: number,
   userPrompt: string,
   modelId: string,
   providerId: string,
@@ -79,27 +74,8 @@ export const prompt = async (
     },
   });
   if (response.error) {
-    await updateSingularTurn(
-      dbSessionId,
-      "failed",
-      response.error.data as string,
-    );
     throw new Error(response.error.data as string);
-  } else {
-    await updateSingularTurn(dbSessionId, "completed", undefined, new Date());
   }
-};
-
-export const getSessionMessages = async (
-  client: OpencodeClient,
-  sessionId: string,
-) => {
-  const messages = await client.session.messages({
-    path: {
-      id: sessionId,
-    },
-  });
-  return messages;
 };
 
 const runCommand = async (

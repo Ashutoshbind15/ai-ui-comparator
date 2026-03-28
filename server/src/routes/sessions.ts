@@ -12,7 +12,6 @@ import {
   parseStarterTemplateId,
 } from "../starters";
 import {
-  createTurn,
   updateSessionStatus,
   setOpencodeSessionId,
   reservePort,
@@ -33,7 +32,7 @@ const router: Router = Router();
  * 1. Setup directory (async, can be slow)
  * 2. Create opencode session
  * 3. Update DB session to ready
- * 4. Create turn and run prompt
+ * 4. Run prompt
  * 5. Start dev server
  *
  * Handles failures at each stage and updates DB accordingly.
@@ -69,9 +68,7 @@ async function runAgentSessionWithDevServer(
     await setOpencodeSessionId(sessionId, opencodeSession.data.id);
     await updateSessionStatus(sessionId, "ready");
 
-    // Step 4: Create turn and start prompting
-    const currentTime = new Date();
-    await createTurn(sessionId, currentTime);
+    // Step 4: Start prompting
     await updateSessionStatus(sessionId, "prompting");
 
     // Step 5: Start event listener before prompting so SSE clients get events
@@ -82,7 +79,6 @@ async function runAgentSessionWithDevServer(
       await prompt(
         opencodeClient,
         opencodeSession.data.id,
-        sessionId,
         message,
         modelConfig.id,
         modelConfig.providerId,
