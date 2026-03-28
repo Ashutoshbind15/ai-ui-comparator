@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion } from "motion/react";
 import {
   Maximize2,
@@ -14,6 +14,9 @@ import {
   Zap,
   Lightbulb,
   Trash2,
+  Plus,
+  Search,
+  Cpu,
   Brain,
   Sparkles,
   Wrench,
@@ -28,6 +31,13 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -53,14 +63,19 @@ import {
   useDeleteSession,
   useDeleteBatch,
   useAvailablePorts,
+  useModels,
+  useAddBatchSessions,
+  useRunBatch,
   type Session,
   type BatchWithoutSessions,
+  type ModelConfig,
 } from "@/hooks/queries";
 import {
   useSessionEvents,
   type ProgressStep,
 } from "@/hooks/useSessionEvents";
 import { cn } from "@/lib/utils";
+import { useNavigate, useParams } from "react-router";
 
 // Status badge component
 function SessionStatusBadge({ status }: { status: Session["status"] }) {
@@ -519,6 +534,8 @@ function SessionCard({
   );
 }
 
+const BATCH_SELECT_ALL = "__none__";
+
 // Batch selector component
 function BatchSelector({
   batches,
@@ -532,13 +549,22 @@ function BatchSelector({
   return (
     <div className="flex items-center gap-2">
       <Select
-        value={selectedBatchId?.toString() ?? ""}
-        onValueChange={(value) => onSelect(value ? parseInt(value) : null)}
+        value={
+          selectedBatchId != null ? String(selectedBatchId) : BATCH_SELECT_ALL
+        }
+        onValueChange={(value) =>
+          value === BATCH_SELECT_ALL
+            ? onSelect(null)
+            : onSelect(parseInt(value, 10))
+        }
       >
-        <SelectTrigger className="w-[180px]">
+        <SelectTrigger className="w-[220px]">
           <SelectValue placeholder="Select a batch..." />
         </SelectTrigger>
         <SelectContent>
+          <SelectItem value={BATCH_SELECT_ALL}>
+            All running sessions
+          </SelectItem>
           {batches.map((batch) => (
             <SelectItem key={batch.id} value={batch.id.toString()}>
               {batch.name} ({batch.sessionCount ?? 0} sessions)
@@ -547,6 +573,185 @@ function BatchSelector({
         </SelectContent>
       </Select>
     </div>
+  );
+}
+
+function AddModelsToBatch({
+  batchId,
+  inBatchKeys,
+}: {
+  batchId: number;
+  inBatchKeys: Set<string>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [modelSearch, setModelSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [picked, setPicked] = useState<{ modelId: string; providerId: string }[]>(
+    [],
+  );
+
+  const { data: modelsData } = useModels();
+  const addSessions = useAddBatchSessions();
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(modelSearch), 200);
+    return () => window.clearTimeout(t);
+  }, [modelSearch]);
+
+  const filteredModels = useMemo(() => {
+    const models = modelsData?.models ?? [];
+    const q = debouncedSearch.trim().toLowerCase();
+    if (!q) return models;
+    return models.filter((m) => {
+      const hay =
+        `${m.modelName} ${m.providerName} ${m.id} ${m.providerId}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [modelsData?.models, debouncedSearch]);
+
+  function toggleModel(modelId: string, providerId: string) {
+    const key = `${providerId}\0${modelId}`;
+    setPicked((prev) => {
+      const has = prev.some(
+        (p) => p.providerId === providerId && p.modelId === modelId,
+      );
+      if (has) {
+        return prev.filter(
+          (p) => !(p.providerId === providerId && p.modelId === modelId),
+        );
+      }
+      if (inBatchKeys.has(key)) return prev;
+      return [...prev, { modelId, providerId }];
+    });
+  }
+
+  async function handleAdd() {
+    if (picked.length === 0) return;
+    try {
+      const result = await addSessions.mutateAsync({
+        batchId,
+        modelConfigs: picked.map((p) => ({
+          providerId: p.providerId,
+          id: p.modelId,
+        })),
+      });
+      const n = result.added.length;
+      const d = result.skippedDuplicates.length;
+      if (n > 0) {
+        toast.success(
+          d > 0
+            ? `Added ${n} model(s); ${d} already in batch`
+            : `Added ${n} model(s) to batch`,
+        );
+      } else if (d > 0) {
+        toast.message("All selected models were already in this batch");
+      }
+      setPicked([]);
+      setModelSearch("");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to add models");
+    }
+  }
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="rounded-lg border bg-card/50">
+      <CollapsibleTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="w-full justify-between px-4 py-3 h-auto rounded-b-none border-0 data-[state=open]:rounded-b-none"
+        >
+          <span className="flex items-center gap-2 text-sm font-medium">
+            <Plus className="w-4 h-4" />
+            Add models to this batch
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {open ? "Hide" : "Show"}
+          </span>
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="px-4 pb-4 pt-0 space-y-3 border-t">
+          <p className="text-xs text-muted-foreground pt-3">
+            New sessions use the same starter template as the rest of this batch.
+          </p>
+          <div className="space-y-2">
+            <Label htmlFor="add-model-search" className="sr-only">
+              Search models
+            </Label>
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+              <Input
+                id="add-model-search"
+                type="search"
+                value={modelSearch}
+                onChange={(e) => setModelSearch(e.target.value)}
+                placeholder="Search models..."
+                className="pl-9"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={addSessions.isPending}
+              />
+            </div>
+          </div>
+          {(modelsData?.models ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground py-2">No models available</p>
+          ) : (
+            <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto">
+              {filteredModels.map((model: ModelConfig) => {
+                const key = `${model.providerId}\0${model.id}`;
+                const inBatch = inBatchKeys.has(key);
+                const isPicked = picked.some(
+                  (p) => p.providerId === model.providerId && p.modelId === model.id,
+                );
+                return (
+                  <button
+                    key={`${model.id}-${model.providerId}`}
+                    type="button"
+                    disabled={inBatch || addSessions.isPending}
+                    onClick={() => toggleModel(model.id, model.providerId)}
+                    className={cn(
+                      "inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-all duration-150 select-none",
+                      inBatch &&
+                        "opacity-40 cursor-not-allowed border-muted bg-muted/30",
+                      !inBatch &&
+                        isPicked &&
+                        "border-primary bg-primary text-primary-foreground shadow-sm",
+                      !inBatch &&
+                        !isPicked &&
+                        "border-border hover:bg-accent/60",
+                    )}
+                  >
+                    <Cpu className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                    <span className="text-left leading-tight">
+                      <span className="block font-medium">{model.modelName}</span>
+                      <span className="block text-[10px] opacity-80">
+                        {model.providerName}
+                        {inBatch ? " · in batch" : ""}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              size="sm"
+              onClick={handleAdd}
+              disabled={picked.length === 0 || addSessions.isPending}
+            >
+              {addSessions.isPending ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin mr-2" />
+              ) : (
+                <Plus className="w-3.5 h-3.5 mr-2" />
+              )}
+              Add {picked.length > 0 ? `(${picked.length})` : ""}
+            </Button>
+          </div>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -572,16 +777,73 @@ type DeleteConfirmState =
 
 export default function Runs() {
   const [expandedRun, setExpandedRun] = useState<number | null>(null);
-  const [selectedBatchId, setSelectedBatchId] = useState<number | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(
     null,
   );
+
+  const { batchId: batchIdParam } = useParams<{ batchId?: string }>();
+  const navigate = useNavigate();
+
+  const selectedBatchId = useMemo(() => {
+    if (!batchIdParam) return null;
+    const id = parseInt(batchIdParam, 10);
+    return Number.isFinite(id) ? id : null;
+  }, [batchIdParam]);
+
+  useEffect(() => {
+    if (batchIdParam != null && selectedBatchId === null) {
+      navigate("/runs", { replace: true });
+    }
+  }, [batchIdParam, selectedBatchId, navigate]);
 
   const { data: batches, refetch: refetchBatches } = useBatches();
   const { data: selectedBatch } = useBatch(selectedBatchId);
   const { data: runningSessions } = useRunningSessions();
   const deleteBatch = useDeleteBatch();
   const deleteSession = useDeleteSession();
+  const runBatch = useRunBatch();
+
+  const runnableSessions = useMemo(
+    () =>
+      selectedBatch?.sessions.filter(
+        (s) => s.status === "uninitialized" || s.status === "setup_failed",
+      ) ?? [],
+    [selectedBatch?.sessions],
+  );
+
+  const inBatchKeys = useMemo(
+    () =>
+      new Set(
+        (selectedBatch?.sessions ?? []).map(
+          (s) => `${s.providerId}\0${s.modelId}`,
+        ),
+      ),
+    [selectedBatch?.sessions],
+  );
+
+  function handleRunBatch() {
+    if (!selectedBatchId) return;
+    runBatch.mutate(selectedBatchId, {
+      onSuccess: (data) => {
+        const started = data.results.filter((r) => r.status === "started")
+          .length;
+        const failed = data.results.filter((r) => r.status === "failed").length;
+        const parts: string[] = [];
+        if (started > 0) parts.push(`Started ${started}`);
+        if (failed > 0) parts.push(`${failed} failed to start`);
+        if (data.skippedNotRunnable > 0) {
+          parts.push(`${data.skippedNotRunnable} skipped (already active)`);
+        }
+        if (parts.length === 0) {
+          toast.message("No sessions were ready to run");
+        } else {
+          toast.success(parts.join(" · "));
+        }
+      },
+      onError: (err) =>
+        toast.error(err instanceof Error ? err.message : "Run batch failed"),
+    });
+  }
 
   function requestDeleteSession(session: Session) {
     setDeleteConfirm({ kind: "session", session });
@@ -603,7 +865,7 @@ export default function Runs() {
           toast.success("Session deleted");
           setExpandedRun((prev) => (prev === session.id ? null : prev));
           if (data.batchDeleted) {
-            setSelectedBatchId(null);
+            navigate("/runs", { replace: true });
           }
         },
         onError: (err) =>
@@ -621,7 +883,7 @@ export default function Runs() {
       onSuccess: () => {
         setDeleteConfirm(null);
         toast.success("Batch deleted");
-        setSelectedBatchId(null);
+        navigate("/runs", { replace: true });
         setExpandedRun(null);
       },
       onError: (err) =>
@@ -659,8 +921,26 @@ export default function Runs() {
             <BatchSelector
               batches={batches}
               selectedBatchId={selectedBatchId}
-              onSelect={setSelectedBatchId}
+              onSelect={(id) => {
+                if (id == null) navigate("/runs");
+                else navigate(`/runs/${id}`);
+              }}
             />
+          )}
+          {selectedBatchId && runnableSessions.length > 0 && (
+            <Button
+              size="sm"
+              className="gap-2"
+              onClick={handleRunBatch}
+              disabled={runBatch.isPending}
+            >
+              {runBatch.isPending ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Play className="w-3 h-3" />
+              )}
+              Run batch
+            </Button>
           )}
           {selectedBatchId && (
             <Button
@@ -701,6 +981,15 @@ export default function Runs() {
               {selectedBatch.prompt}
             </p>
           </div>
+        </div>
+      )}
+
+      {selectedBatchId && (
+        <div className="px-6 py-3 border-b bg-background">
+          <AddModelsToBatch
+            batchId={selectedBatchId}
+            inBatchKeys={inBatchKeys}
+          />
         </div>
       )}
 

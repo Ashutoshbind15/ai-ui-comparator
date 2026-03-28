@@ -243,14 +243,14 @@ export default function Requests() {
 
     setIsSubmitting(true);
     try {
-      await createBatch.mutateAsync({
+      const created = await createBatch.mutateAsync({
         modelConfigs,
         prompt: currentPromptText,
         starterTemplate: selectedStarterId,
       });
 
       toast.success("Batch created successfully!");
-      navigate("/");
+      navigate(`/runs/${created.batchId}`);
     } catch (error) {
       console.error("Error creating batch:", error);
       toast.error("Error creating batch. Please try again.");

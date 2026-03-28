@@ -269,6 +269,17 @@ export const useBatch = (batchId: number | null) => {
   });
 };
 
+export type CreateBatchResponse = {
+  batchId: number;
+  sessions: {
+    id: number;
+    modelConfig: { providerId: string; id: string };
+    starterTemplate: string;
+    status: string;
+    devServerStatus: string;
+  }[];
+};
+
 export const useCreateBatch = () => {
   const queryClient = useQueryClient();
 
@@ -288,12 +299,81 @@ export const useCreateBatch = () => {
         starterTemplate,
       });
       if (data.success) {
-        return data.data;
+        return data.data as CreateBatchResponse;
       }
       throw new Error(data.error);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["batches"] });
+    },
+  });
+};
+
+export type AddBatchSessionsResponse = {
+  batchId: number;
+  added: {
+    id: number;
+    modelConfig: { providerId: string; id: string };
+    starterTemplate: string;
+    status: string;
+    devServerStatus: string;
+  }[];
+  skippedDuplicates: { providerId: string; id: string }[];
+};
+
+export const useAddBatchSessions = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      batchId,
+      modelConfigs,
+    }: {
+      batchId: number;
+      modelConfigs: { providerId: string; id: string }[];
+    }) => {
+      const { data } = await axios.post(
+        `${API_BASE}/batches/${batchId}/sessions`,
+        { modelConfigs },
+      );
+      if (data.success) {
+        return data.data as AddBatchSessionsResponse;
+      }
+      throw new Error(data.error);
+    },
+    onSuccess: (_data, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["batches"] });
+      queryClient.invalidateQueries({ queryKey: ["batches", vars.batchId] });
+      queryClient.invalidateQueries({ queryKey: ["sessions"] });
+    },
+  });
+};
+
+export type RunBatchResponse = {
+  batchId: number;
+  results: (
+    | { sessionId: number; status: "started"; port: number }
+    | { sessionId: number; status: "failed"; error: string }
+  )[];
+  skippedNotRunnable: number;
+};
+
+export const useRunBatch = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (batchId: number) => {
+      const { data } = await axios.post(`${API_BASE}/batches/${batchId}/run`);
+      if (data.success) {
+        return data.data as RunBatchResponse;
+      }
+      throw new Error(data.error);
+    },
+    onSuccess: (_data, batchId) => {
+      queryClient.invalidateQueries({ queryKey: ["batches"] });
+      queryClient.invalidateQueries({ queryKey: ["batches", batchId] });
+      queryClient.invalidateQueries({ queryKey: ["sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["ports"] });
     },
   });
 };

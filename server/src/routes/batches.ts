@@ -14,6 +14,7 @@ import {
   type StarterTemplateId,
   parseStarterTemplateId,
 } from "../starters";
+import { triggerSessionRun } from "./sessions";
 
 const router: Router = Router();
 
@@ -81,6 +82,162 @@ router.post("/batches", async (req, res) => {
     const errorMessage =
       error instanceof Error ? error.message : "Unknown error";
     console.error("Failed to create batch:", errorMessage);
+    res.status(500).json({ success: false, error: errorMessage });
+  }
+});
+
+// Add sessions (models) to an existing batch — uses the same starter as existing sessions
+router.post("/batches/:id/sessions", async (req, res) => {
+  const batchId = parseInt(req.params.id);
+  if (isNaN(batchId)) {
+    return res.status(400).json({ success: false, error: "Invalid batch ID" });
+  }
+
+  const { modelConfigs } = req.body;
+  if (!modelConfigs || !Array.isArray(modelConfigs) || modelConfigs.length === 0) {
+    return res.status(400).json({
+      success: false,
+      error: "modelConfigs is required and must be a non-empty array",
+    });
+  }
+
+  try {
+    const batch = await getBatchById(batchId);
+    if (!batch) {
+      return res.status(404).json({ success: false, error: "Batch not found" });
+    }
+
+    if (batch.sessions.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: "Batch has no sessions; cannot infer starter template",
+      });
+    }
+
+    let starterTemplateId: StarterTemplateId;
+    try {
+      starterTemplateId = parseStarterTemplateId(batch.sessions[0]!.starterTemplate);
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "Invalid starter template";
+      return res.status(400).json({ success: false, error: errorMessage });
+    }
+
+    const existing = new Set(
+      batch.sessions.map((s) => `${s.providerId}\0${s.modelId}`),
+    );
+
+    const skippedDuplicates: { providerId: string; id: string }[] = [];
+    const added: { sessionId: number; modelConfig: { providerId: string; id: string } }[] =
+      [];
+
+    for (const modelConfig of modelConfigs as {
+      providerId: string;
+      id: string;
+    }[]) {
+      if (!modelConfig?.providerId || !modelConfig?.id) {
+        return res.status(400).json({
+          success: false,
+          error: "Each modelConfig must include providerId and id",
+        });
+      }
+      const key = `${modelConfig.providerId}\0${modelConfig.id}`;
+      if (existing.has(key)) {
+        skippedDuplicates.push({
+          providerId: modelConfig.providerId,
+          id: modelConfig.id,
+        });
+        continue;
+      }
+      existing.add(key);
+      const session = await createSession(
+        modelConfig.providerId,
+        modelConfig.id,
+        batchId,
+        starterTemplateId,
+      );
+      added.push({
+        sessionId: session.id,
+        modelConfig: {
+          providerId: modelConfig.providerId,
+          id: modelConfig.id,
+        },
+      });
+    }
+
+    res.json({
+      success: true,
+      data: {
+        batchId,
+        added: added.map((a) => ({
+          id: a.sessionId,
+          modelConfig: a.modelConfig,
+          starterTemplate: starterTemplateId,
+          status: "uninitialized",
+          devServerStatus: "stopped",
+        })),
+        skippedDuplicates,
+      },
+    });
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Unknown error";
+    console.error("Failed to add batch sessions:", errorMessage);
+    res.status(500).json({ success: false, error: errorMessage });
+  }
+});
+
+// Run every session in the batch that is still uninitialized or setup_failed
+router.post("/batches/:id/run", async (req, res) => {
+  const batchId = parseInt(req.params.id);
+  if (isNaN(batchId)) {
+    return res.status(400).json({ success: false, error: "Invalid batch ID" });
+  }
+
+  try {
+    const batch = await getBatchById(batchId);
+    if (!batch) {
+      return res.status(404).json({ success: false, error: "Batch not found" });
+    }
+
+    const runnable = batch.sessions.filter(
+      (s) => s.status === "uninitialized" || s.status === "setup_failed",
+    );
+
+    const results = await Promise.all(
+      runnable.map(async (s) => {
+        const r = await triggerSessionRun(s.id);
+        if (r.ok) {
+          return {
+            sessionId: s.id,
+            status: "started" as const,
+            port: r.port,
+          };
+        }
+        return {
+          sessionId: s.id,
+          status: "failed" as const,
+          error: r.error,
+        };
+      }),
+    );
+
+    const skipped = batch.sessions.filter(
+      (s) => s.status !== "uninitialized" && s.status !== "setup_failed",
+    ).length;
+
+    res.json({
+      success: true,
+      data: {
+        batchId,
+        results,
+        skippedNotRunnable: skipped,
+      },
+    });
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Unknown error";
+    console.error("Failed to run batch:", errorMessage);
     res.status(500).json({ success: false, error: errorMessage });
   }
 });

@@ -115,6 +115,92 @@ async function runAgentSessionWithDevServer(
   }
 }
 
+export type TriggerSessionRunResult =
+  | { ok: true; sessionId: number; port: number }
+  | { ok: false; error: string; statusCode: number };
+
+/**
+ * Validates, reserves a port, and kicks off the async agent + dev server pipeline.
+ * Used by POST /sessions/:id/run and POST /batches/:id/run.
+ */
+export async function triggerSessionRun(
+  sessionId: number,
+  message?: string,
+): Promise<TriggerSessionRunResult> {
+  const session = await getSession(sessionId);
+  if (!session) {
+    return { ok: false, error: "Session not found", statusCode: 404 };
+  }
+
+  let starterTemplate: StarterTemplateId;
+  try {
+    starterTemplate = parseStarterTemplateId(session.starterTemplate);
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : "Invalid starter template";
+    return { ok: false, error: errorMessage, statusCode: 400 };
+  }
+
+  if (
+    session.status !== "uninitialized" &&
+    session.status !== "setup_failed"
+  ) {
+    return {
+      ok: false,
+      error: "Session is not in a runnable state",
+      statusCode: 400,
+    };
+  }
+
+  if (
+    session.devServerStatus === "running" ||
+    session.devServerStatus === "starting"
+  ) {
+    return {
+      ok: false,
+      error: "Session dev server is already running or starting",
+      statusCode: 400,
+    };
+  }
+
+  const batch = session.batchId ? await getBatchById(session.batchId) : null;
+  const promptMessage = message || batch?.prompt;
+
+  if (!promptMessage) {
+    return {
+      ok: false,
+      error: "No message provided and batch has no stored prompt",
+      statusCode: 400,
+    };
+  }
+
+  const port = await reservePort(sessionId);
+  if (!port) {
+    return { ok: false, error: "No available ports", statusCode: 503 };
+  }
+
+  const codePath = resolveSessionAbsolutePath({
+    sessionId: session.id,
+    batchId: session.batchId,
+    batchName: session.batchName,
+    providerId: session.providerId,
+    modelId: session.modelId,
+  });
+
+  runAgentSessionWithDevServer(
+    sessionId,
+    { providerId: session.providerId, id: session.modelId },
+    promptMessage,
+    codePath,
+    port,
+    starterTemplate,
+  ).catch((e) => {
+    console.error(`Unexpected error in session ${sessionId}:`, e);
+  });
+
+  return { ok: true, sessionId, port };
+}
+
 // Get all running sessions (dev server running)
 router.get("/sessions/running", async (req, res) => {
   try {
@@ -212,82 +298,21 @@ router.post("/sessions/:id/run", async (req, res) => {
   const { message } = req.body;
 
   try {
-    const session = await getSession(sessionId);
-    if (!session) {
+    const result = await triggerSessionRun(sessionId, message);
+    if (!result.ok) {
       return res
-        .status(404)
-        .json({ success: false, error: "Session not found" });
+        .status(result.statusCode)
+        .json({ success: false, error: result.error });
     }
 
-    let starterTemplate: StarterTemplateId;
-    try {
-      starterTemplate = parseStarterTemplateId(session.starterTemplate);
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Invalid starter template";
-      return res.status(400).json({ success: false, error: errorMessage });
-    }
-
-    // Check if session is already running
-    if (
-      session.devServerStatus === "running" ||
-      session.devServerStatus === "starting"
-    ) {
-      return res.status(400).json({
-        success: false,
-        error: "Session dev server is already running or starting",
-      });
-    }
-
-    // Get the batch to retrieve the prompt if not provided
-    const batch = session.batchId ? await getBatchById(session.batchId) : null;
-    const promptMessage = message || batch?.prompt;
-
-    if (!promptMessage) {
-      return res.status(400).json({
-        success: false,
-        error: "No message provided and batch has no stored prompt",
-      });
-    }
-
-    // Reserve a port
-    const port = await reservePort(sessionId);
-    if (!port) {
-      return res.status(503).json({
-        success: false,
-        error: "No available ports",
-      });
-    }
-
-    // Return immediately with port info
     res.json({
       success: true,
       data: {
-        sessionId,
-        port,
+        sessionId: result.sessionId,
+        port: result.port,
         status: "starting",
         message: "Session setup started",
       },
-    });
-
-    const codePath = resolveSessionAbsolutePath({
-      sessionId: session.id,
-      batchId: session.batchId,
-      batchName: session.batchName,
-      providerId: session.providerId,
-      modelId: session.modelId,
-    });
-
-    // Run the session asynchronously
-    runAgentSessionWithDevServer(
-      sessionId,
-      { providerId: session.providerId, id: session.modelId },
-      promptMessage,
-      codePath,
-      port,
-      starterTemplate,
-    ).catch((e) => {
-      console.error(`Unexpected error in session ${sessionId}:`, e);
     });
   } catch (error) {
     const errorMessage =

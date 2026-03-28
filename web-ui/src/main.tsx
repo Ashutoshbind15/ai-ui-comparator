@@ -21,6 +21,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/" element={<App />} />
             <Route path="/requests" element={<Requests />} />
             <Route path="/runs" element={<Runs />} />
+            <Route path="/runs/:batchId" element={<Runs />} />
           </Route>
         </Routes>
         <Toaster />
