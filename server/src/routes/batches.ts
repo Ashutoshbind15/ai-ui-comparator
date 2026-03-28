@@ -17,15 +17,6 @@ import {
 
 const router: Router = Router();
 
-// Convert batch name to filesystem-safe slug
-const slugify = (text: string): string => {
-  return text
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, "-") // Replace spaces with dashes
-    .replace(/[^a-z0-9-]/g, ""); // Remove non-alphanumeric chars except dashes
-};
-
 // Create a batch with sessions (without running the prompt yet)
 router.post("/batches", async (req, res) => {
   const { modelConfigs, prompt: batchPrompt, starterTemplate } = req.body;
@@ -52,31 +43,24 @@ router.post("/batches", async (req, res) => {
   try {
     // Create batch with the prompt
     const batch = await createBatch(modelConfigs, batchPrompt);
-    const batchSlug = slugify(batch.name || `batch-${batch.id}`);
 
     // Create all sessions upfront in setup_pending state
     const sessionInfos: {
       sessionId: number;
       modelConfig: { providerId: string; id: string };
-      directory: string;
     }[] = [];
 
     for (const modelConfig of modelConfigs) {
-      const subDirectory = `${batchSlug}/${modelConfig.providerId}-${modelConfig.id}`;
-      const directory = `${process.cwd()}/tmp/${subDirectory}`;
-
       const session = await createSession(
         modelConfig.providerId,
         modelConfig.id,
         batch.id,
-        directory,
         starterTemplateId,
       );
 
       sessionInfos.push({
         sessionId: session.id,
         modelConfig,
-        directory,
       });
     }
 
@@ -87,7 +71,6 @@ router.post("/batches", async (req, res) => {
         sessions: sessionInfos.map((s) => ({
           id: s.sessionId,
           modelConfig: s.modelConfig,
-          directory: s.directory,
           starterTemplate: starterTemplateId,
           status: "uninitialized",
           devServerStatus: "stopped",

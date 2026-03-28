@@ -155,7 +155,6 @@ export const createSession = async (
   providerId: string,
   modelId: string,
   batchId: number,
-  directory: string,
   starterTemplate: StarterTemplateId,
 ) => {
   const [session] = await db
@@ -164,7 +163,6 @@ export const createSession = async (
       providerId,
       modelId,
       batchId,
-      directory,
       starterTemplate,
     })
     .returning();
@@ -180,6 +178,7 @@ export const getSession = async (sessionId: number) => {
     .select({
       session: sessions,
       prompt: batches.prompt,
+      batchName: batches.name,
     })
     .from(sessions)
     .leftJoin(batches, eq(sessions.batchId, batches.id))
@@ -192,6 +191,7 @@ export const getSession = async (sessionId: number) => {
   return {
     ...result.session,
     prompt: result.prompt,
+    batchName: result.batchName,
   };
 };
 
@@ -390,7 +390,6 @@ export const getBatchById = async (batchId: number) => {
       id: number;
       batchId: number | null;
       opencodeSessionId: string | null;
-      directory: string;
       modelId: string;
       providerId: string;
       starterTemplate: string;
@@ -411,7 +410,6 @@ export const getBatchById = async (batchId: number) => {
       id: row.sessionId,
       batchId: batchId,
       opencodeSessionId: null,
-      directory: "",
       modelId: row.modelId!,
       providerId: row.providerId!,
       starterTemplate: row.starterTemplate!,

@@ -21,7 +21,6 @@ export interface Session {
   batchId: number | null;
   batchName?: string | null;
   opencodeSessionId: string | null;
-  directory: string;
   modelId: string;
   providerId: string;
   starterTemplate: string;

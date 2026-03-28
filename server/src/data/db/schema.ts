@@ -48,7 +48,6 @@ export const sessions = pgTable("sessions", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
   batchId: integer().references(() => batches.id),
   opencodeSessionId: text(),
-  directory: text().notNull(),
   modelId: text().notNull(),
   providerId: text().notNull(),
   starterTemplate: text("starter_template", {

@@ -13,6 +13,11 @@ import {
   getStarterTemplate,
 } from "./starters";
 import { sessionEventManager } from "./events";
+import {
+  assertInsideWorkspaceRoot,
+  getBatchRootFromSessionPath,
+  resolveSessionPathForDbSession,
+} from "./session-paths";
 
 // Store running dev server processes by session ID
 const devServerProcesses = new Map<number, ChildProcess>();
@@ -126,18 +131,24 @@ const runCommand = async (
   }
 };
 
+/** `absoluteProjectDir` must be an absolute path under SESSION_WORK_ROOT. */
 export const configureSubDirectory = async (
-  subdirPath: string,
+  absoluteProjectDir: string,
   starterTemplateId: StarterTemplateId,
 ) => {
+  const projectDir = path.resolve(absoluteProjectDir);
+  assertInsideWorkspaceRoot(projectDir);
   const starter = getStarterTemplate(starterTemplateId);
-  const parentDir = path.dirname(subdirPath);
-  if (parentDir && parentDir !== "." && !fs.existsSync(parentDir)) {
-    fs.mkdirSync(parentDir, { recursive: true });
-  }
 
-  if (fs.existsSync(subdirPath)) {
-    throw new Error(`Directory already exists: ${subdirPath}`);
+  const batchDir = path.dirname(projectDir);
+  if (batchDir === projectDir) {
+    throw new Error(`Invalid session project path (no parent): ${projectDir}`);
+  }
+  assertInsideWorkspaceRoot(batchDir);
+  await fs.promises.mkdir(batchDir, { recursive: true });
+
+  if (fs.existsSync(projectDir)) {
+    throw new Error(`Directory already exists: ${projectDir}`);
   }
 
   if (!fs.existsSync(starter.templatePath)) {
@@ -146,10 +157,10 @@ export const configureSubDirectory = async (
     );
   }
 
-  await fs.promises.cp(starter.templatePath, subdirPath, { recursive: true });
+  await fs.promises.cp(starter.templatePath, projectDir, { recursive: true });
 
   for (const relativePath of starter.setup.cleanupPaths ?? []) {
-    const targetPath = path.join(subdirPath, relativePath);
+    const targetPath = path.join(projectDir, relativePath);
     if (fs.existsSync(targetPath)) {
       await fs.promises.rm(targetPath, { recursive: true, force: true });
     }
@@ -158,7 +169,7 @@ export const configureSubDirectory = async (
   await runCommand(
     starter.setup.installCommand,
     starter.setup.installArgs,
-    subdirPath,
+    projectDir,
     process.env,
   );
 };
@@ -175,6 +186,8 @@ export const startDevServer = async (
   if (devServerProcesses.has(sessionId)) {
     return { success: true }; // Already running
   }
+
+  assertInsideWorkspaceRoot(directory);
 
   if (!fs.existsSync(directory)) {
     await updateDevServerStatus(sessionId, "error");
@@ -395,36 +408,17 @@ export const getRunningDevServerSessions = (): number[] => {
   return Array.from(devServerProcesses.keys());
 };
 
-/** Resolve stored path the same way as at batch creation (handles relative DB values). */
-function resolveSessionDirectory(dir: string): string {
-  if (!dir || !dir.trim()) return "";
-  const trimmed = dir.trim();
-  return path.isAbsolute(trimmed)
-    ? path.normalize(trimmed)
-    : path.resolve(process.cwd(), trimmed);
-}
-
-/**
- * Directory for the batch under cwd/tmp (parent of each session project dir), or null if not under tmp.
- */
-export function getBatchDirFromSessionDirectory(
-  sessionDir: string,
-): string | null {
-  const resolved = resolveSessionDirectory(sessionDir);
-  if (!resolved) return null;
-  const parent = path.dirname(resolved);
-  const tmpRoot = path.resolve(process.cwd(), "tmp");
-  const normParent = path.normalize(parent);
-  const normTmp = path.normalize(tmpRoot);
-  if (normParent === normTmp) return null;
-  if (!normParent.startsWith(normTmp + path.sep)) return null;
-  return parent;
-}
-
 /** Best-effort: remove batch folder if it is empty (sibling sessions still present → skip). */
-async function tryRemoveEmptyBatchParent(sessionDirRaw: string): Promise<void> {
-  const batchDir = getBatchDirFromSessionDirectory(sessionDirRaw);
-  if (!batchDir || !fs.existsSync(batchDir)) return;
+async function tryRemoveEmptyBatchParent(
+  sessionAbsolutePath: string,
+): Promise<void> {
+  const batchDir = path.dirname(path.resolve(sessionAbsolutePath));
+  try {
+    assertInsideWorkspaceRoot(batchDir);
+  } catch {
+    return;
+  }
+  if (!fs.existsSync(batchDir)) return;
   try {
     const entries = await fs.promises.readdir(batchDir);
     if (entries.length === 0) {
@@ -436,13 +430,14 @@ async function tryRemoveEmptyBatchParent(sessionDirRaw: string): Promise<void> {
 }
 
 /**
- * Remove the batch directory under tmp/ and everything inside (leftovers, non-empty).
+ * Remove the batch directory (parent of the session project dir) and everything inside.
  * Safe only when no sessions remain for that batch.
+ * @param sessionAbsolutePath Any session's resolved absolute project path under the batch.
  */
 export async function removeBatchDirectoryIfExists(
-  sessionDirRaw: string,
+  sessionAbsolutePath: string,
 ): Promise<void> {
-  const batchDir = getBatchDirFromSessionDirectory(sessionDirRaw);
+  const batchDir = getBatchRootFromSessionPath(sessionAbsolutePath);
   if (!batchDir || !fs.existsSync(batchDir)) return;
   await fs.promises.rm(batchDir, { recursive: true, force: true });
 }
@@ -454,15 +449,14 @@ export async function removeBatchDirectoryIfExists(
 export async function prepareSessionDeletion(
   sessionId: number,
 ): Promise<
-  | { ok: true; sessionDirectory: string }
-  | { ok: false; reason: "not_found" }
+  { ok: true; sessionDirectory: string } | { ok: false; reason: "not_found" }
 > {
   const session = await getSession(sessionId);
   if (!session) {
     return { ok: false, reason: "not_found" };
   }
 
-  const sessionDirectory = session.directory;
+  const sessionDirectory = resolveSessionPathForDbSession(session);
 
   sessionEventManager.stopListening(sessionId);
   try {
@@ -474,9 +468,9 @@ export async function prepareSessionDeletion(
     );
   }
 
-  const dir = resolveSessionDirectory(sessionDirectory);
-  if (dir && fs.existsSync(dir)) {
-    await fs.promises.rm(dir, { recursive: true, force: true });
+  assertInsideWorkspaceRoot(sessionDirectory);
+  if (fs.existsSync(sessionDirectory)) {
+    await fs.promises.rm(sessionDirectory, { recursive: true, force: true });
   }
 
   await tryRemoveEmptyBatchParent(sessionDirectory);

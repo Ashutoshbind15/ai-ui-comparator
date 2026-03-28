@@ -24,6 +24,7 @@ import {
 } from "../data/access";
 import { sessionEventManager } from "../events";
 import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
+import { resolveSessionAbsolutePath } from "../session-paths";
 
 const router: Router = Router();
 
@@ -46,11 +47,8 @@ async function runAgentSessionWithDevServer(
   starterTemplate: StarterTemplateId,
 ) {
   try {
-    // Get the subdirectory name from codePath
-    const subDirectory = codePath.split("/tmp/")[1];
-
     // Step 1: Setup directory (this can be slow)
-    await configureSubDirectory(`tmp/${subDirectory}`, starterTemplate);
+    await configureSubDirectory(codePath, starterTemplate);
 
     // Step 2: Create opencode session
     const opencodeSession = await createOpencodeSession(
@@ -276,12 +274,20 @@ router.post("/sessions/:id/run", async (req, res) => {
       },
     });
 
+    const codePath = resolveSessionAbsolutePath({
+      sessionId: session.id,
+      batchId: session.batchId,
+      batchName: session.batchName,
+      providerId: session.providerId,
+      modelId: session.modelId,
+    });
+
     // Run the session asynchronously
     runAgentSessionWithDevServer(
       sessionId,
       { providerId: session.providerId, id: session.modelId },
       promptMessage,
-      session.directory,
+      codePath,
       port,
       starterTemplate,
     ).catch((e) => {
@@ -335,8 +341,16 @@ router.post("/sessions/:id/start-dev", async (req, res) => {
       });
     }
 
+    const codePath = resolveSessionAbsolutePath({
+      sessionId: session.id,
+      batchId: session.batchId,
+      batchName: session.batchName,
+      providerId: session.providerId,
+      modelId: session.modelId,
+    });
+
     // Start the dev server
-    const result = await startDevServer(sessionId, session.directory, port);
+    const result = await startDevServer(sessionId, codePath, port);
     if (!result.success) {
       await releasePort(sessionId);
       return res.status(500).json({

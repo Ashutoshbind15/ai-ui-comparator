@@ -1,6 +1,7 @@
 import express from "express";
 import "dotenv/config";
 import cors from "cors";
+import { validateSessionWorkRootAtStartup } from "./session-paths";
 import infoRoutes from "./routes/info";
 import batchesRoutes from "./routes/batches";
 import sessionsRoutes from "./routes/sessions";
@@ -20,6 +21,16 @@ app.use("/", batchesRoutes);
 app.use("/", sessionsRoutes);
 app.use("/", promptsRoutes);
 app.use("/", eventsRoutes);
+
+try {
+  validateSessionWorkRootAtStartup();
+} catch (err) {
+  console.error(
+    "[sessions] Invalid SESSION_WORK_ROOT:",
+    err instanceof Error ? err.message : err,
+  );
+  process.exit(1);
+}
 
 app.listen(3000, () => {
   console.log("Server is running on port 3000");
