@@ -23,7 +23,6 @@ import {
   Loader2,
   ChevronDown,
   ChevronUp,
-  Sparkles,
   FileText,
   Cpu,
   Plus,
@@ -208,28 +207,39 @@ export default function Requests() {
     }
   };
 
-  // Delete prompt
-  const handleDeletePrompt = async (promptId: number) => {
+  // Remove from library only (canonical prompt remains for existing batches)
+  const handleRemoveFromLibrary = async (libraryId: number, promptId: number) => {
     try {
-      await deletePrompt.mutateAsync(promptId);
-      toast.success("Prompt deleted!");
+      await deletePrompt.mutateAsync(libraryId);
+      toast.success("Removed from library");
       if (selectedPromptId === promptId.toString()) {
         setSelectedPromptId("");
       }
     } catch (error) {
-      console.error("Error deleting prompt:", error);
-      toast.error("Failed to delete prompt");
+      console.error("Error removing prompt from library:", error);
+      toast.error("Failed to remove from library");
     }
   };
 
   // Start comparison (batch creation only)
   const handleStartComparison = async () => {
-    if (
-      selectedModels.length === 0 ||
-      !currentPromptText.trim() ||
-      !selectedStarterId
-    ) {
+    if (selectedModels.length === 0 || !selectedStarterId) {
       return;
+    }
+
+    let resolvedPromptId: number | undefined;
+    if (isCustomPrompt) {
+      if (!customPromptTitle.trim() || !customPromptText.trim()) {
+        toast.error("Add a title and prompt text, or choose a saved prompt");
+        return;
+      }
+    } else {
+      if (!selectedPromptId || !currentPromptText.trim()) {
+        return;
+      }
+      const parsed = parseInt(selectedPromptId, 10);
+      if (Number.isNaN(parsed)) return;
+      resolvedPromptId = parsed;
     }
 
     const modelConfigs = selectedModels
@@ -243,9 +253,25 @@ export default function Requests() {
 
     setIsSubmitting(true);
     try {
+      let promptId = resolvedPromptId;
+      if (isCustomPrompt) {
+        const saved = await createPrompt.mutateAsync({
+          title: customPromptTitle.trim(),
+          description: customPromptText.trim(),
+        });
+        promptId = saved.id;
+        setSelectedPromptId(saved.id.toString());
+        setCustomPromptTitle("");
+        setCustomPromptText("");
+      }
+      if (promptId === undefined) {
+        toast.error("Could not resolve prompt");
+        return;
+      }
+
       const created = await createBatch.mutateAsync({
         modelConfigs,
-        prompt: currentPromptText,
+        promptId,
         starterTemplate: selectedStarterId,
       });
 
@@ -331,12 +357,7 @@ export default function Requests() {
                 <SelectContent>
                   {storedPrompts.map((prompt) => (
                     <SelectItem key={prompt.id} value={prompt.id.toString()}>
-                      <span className="flex items-center gap-2">
-                        {prompt.isDefault && (
-                          <Sparkles className="w-3 h-3 text-primary shrink-0" />
-                        )}
-                        {prompt.title}
-                      </span>
+                      {prompt.title}
                     </SelectItem>
                   ))}
                   <SelectItem value={CUSTOM_PROMPT_ID}>
@@ -412,27 +433,30 @@ export default function Requests() {
                     </Button>
                   </CollapsibleTrigger>
 
-                  {!selectedPrompt.isDefault && (
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 px-2"
-                        onClick={() => handleStartEdit(selectedPrompt)}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 px-2 text-destructive hover:text-destructive"
-                        onClick={() => handleDeletePrompt(selectedPrompt.id)}
-                        disabled={deletePrompt.isPending}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
-                  )}
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2"
+                      onClick={() => handleStartEdit(selectedPrompt)}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-destructive hover:text-destructive"
+                      onClick={() =>
+                        handleRemoveFromLibrary(
+                          selectedPrompt.libraryId,
+                          selectedPrompt.id,
+                        )
+                      }
+                      disabled={deletePrompt.isPending}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
                 </div>
 
                 <CollapsibleContent>

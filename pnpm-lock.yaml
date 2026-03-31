@@ -24,16 +24,16 @@ importers:
   server:
     dependencies:
       '@opencode-ai/sdk':
-        specifier: ^1.2.27
+        specifier: 1.2.27
         version: 1.2.27
       cors:
         specifier: 2.8.6
         version: 2.8.6
       dotenv:
-        specifier: ^17.3.1
+        specifier: 17.3.1
         version: 17.3.1
       drizzle-orm:
-        specifier: ^0.45.1
+        specifier: 0.45.1
         version: 0.45.1(@types/pg@8.20.0)(pg@8.20.0)
       express:
         specifier: 5.2.1
@@ -41,6 +41,9 @@ importers:
       pg:
         specifier: 8.20.0
         version: 8.20.0
+      zod:
+        specifier: 4.0.0
+        version: 4.0.0
     devDependencies:
       '@types/cors':
         specifier: 2.8.19
@@ -55,7 +58,7 @@ importers:
         specifier: 8.20.0
         version: 8.20.0
       drizzle-kit:
-        specifier: ^0.31.10
+        specifier: 0.31.10
         version: 0.31.10
       tsx:
         specifier: 4.21.0
@@ -82,7 +85,7 @@ importers:
         specifier: 5.91.3
         version: 5.91.3(react@19.2.4)
       '@tanstack/react-query-devtools':
-        specifier: ^5.94.5
+        specifier: 5.94.5
         version: 5.94.5(@tanstack/react-query@5.91.3(react@19.2.4))(react@19.2.4)
       axios:
         specifier: 1.13.6
@@ -103,7 +106,7 @@ importers:
         specifier: 0.4.6
         version: 0.4.6(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       radix-ui:
-        specifier: ^1.4.3
+        specifier: 1.4.3
         version: 1.4.3(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       react:
         specifier: 19.2.4
@@ -2890,6 +2893,9 @@ packages:
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
 
+  zod@4.0.0:
+    resolution: {integrity: sha512-9diLdTPc/L7w/5jI4C3gHYNiGHDV9IZYxo1e5LSD8cabi65WVTWWb+g2BGPEpUUCOxR4D+6O5B0AzyMdUAXwrw==}
+
   zod@4.3.6:
     resolution: {integrity: sha512-rftlrkhHZOcjDwkGlnUtZZkvaPHCsDATp4pGpuOOMDaTdDDXF91wuVDJoWoPsKX/3YPQ5fHuF3STjcYyKr+Qhg==}
 
@@ -5434,5 +5440,7 @@ snapshots:
   zod-validation-error@4.0.2(zod@4.3.6):
     dependencies:
       zod: 4.3.6
+
+  zod@4.0.0: {}
 
   zod@4.3.6: {}

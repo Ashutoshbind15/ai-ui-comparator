@@ -5,7 +5,7 @@ import { validateSessionWorkRootAtStartup } from "./session-paths";
 import infoRoutes from "./routes/info";
 import batchesRoutes from "./routes/batches";
 import sessionsRoutes from "./routes/sessions";
-import promptsRoutes from "./routes/prompts";
+import promptLibRoutes from "./routes/promptLib";
 import eventsRoutes from "./routes/events";
 import devtoolsRoutes from "./routes/devtools";
 
@@ -20,7 +20,7 @@ app.get("/", (req, res) => {
 app.use("/", infoRoutes);
 app.use("/", batchesRoutes);
 app.use("/", sessionsRoutes);
-app.use("/", promptsRoutes);
+app.use("/", promptLibRoutes);
 app.use("/", eventsRoutes);
 app.use("/", devtoolsRoutes);
 

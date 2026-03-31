@@ -1,37 +1,81 @@
 import { eq, desc, count, inArray } from "drizzle-orm";
 import { db } from "../db";
-import { batches, sessions, prompts } from "../db/schema";
+import { batches, sessions, prompts, promptLib } from "../db/schema";
 import type { StarterTemplateId } from "../../starters";
-// ==================== PROMPT MANAGEMENT ====================
 
-export const getAllPrompts = async () => {
-  const result = await db
-    .select()
-    .from(prompts)
-    .orderBy(desc(prompts.isDefault), desc(prompts.createdAt));
-  return result;
+export type PromptLibRow = {
+  libraryId: number;
+  id: number;
+  title: string;
+  description: string;
+  createdAt: Date;
+  updatedAt: Date;
 };
 
-export const createPrompt = async (
+// ==================== PROMPT LIB (user-facing) ====================
+
+export const getPromptLibEntries = async (): Promise<PromptLibRow[]> => {
+  const rows = await db
+    .select({
+      libraryId: promptLib.id,
+      id: prompts.id,
+      title: prompts.title,
+      description: prompts.description,
+      createdAt: prompts.createdAt,
+      updatedAt: prompts.updatedAt,
+    })
+    .from(promptLib)
+    .innerJoin(prompts, eq(promptLib.promptId, prompts.id))
+    .orderBy(desc(promptLib.createdAt));
+
+  return rows;
+};
+
+/** Inserts into `prompts` and `prompt_lib` in one transaction. */
+export const createPromptWithLibEntry = async (
   title: string,
   description: string,
-  isDefault: boolean = false,
-) => {
-  const [prompt] = await db
-    .insert(prompts)
-    .values({ title, description, isDefault })
-    .returning();
-  if (!prompt) {
-    throw new Error("Failed to create prompt");
-  }
-  return prompt;
+): Promise<PromptLibRow> => {
+  return db.transaction(async (tx) => {
+    const [prompt] = await tx
+      .insert(prompts)
+      .values({ title, description })
+      .returning();
+    if (!prompt) {
+      throw new Error("Failed to create prompt");
+    }
+    const [lib] = await tx
+      .insert(promptLib)
+      .values({ promptId: prompt.id })
+      .returning();
+    if (!lib) {
+      throw new Error("Failed to add prompt to library");
+    }
+    return {
+      libraryId: lib.id,
+      id: prompt.id,
+      title: prompt.title,
+      description: prompt.description,
+      createdAt: prompt.createdAt,
+      updatedAt: prompt.updatedAt,
+    };
+  });
 };
 
-export const updatePrompt = async (
+export const updatePromptInLib = async (
   promptId: number,
   title: string,
   description: string,
-) => {
+): Promise<PromptLibRow> => {
+  const [lib] = await db
+    .select({ id: promptLib.id })
+    .from(promptLib)
+    .where(eq(promptLib.promptId, promptId))
+    .limit(1);
+  if (!lib) {
+    throw new Error("Prompt is not in your library");
+  }
+
   const [prompt] = await db
     .update(prompts)
     .set({ title, description, updatedAt: new Date() })
@@ -40,11 +84,26 @@ export const updatePrompt = async (
   if (!prompt) {
     throw new Error("Failed to update prompt");
   }
-  return prompt;
+
+  return {
+    libraryId: lib.id,
+    id: prompt.id,
+    title: prompt.title,
+    description: prompt.description,
+    createdAt: prompt.createdAt,
+    updatedAt: prompt.updatedAt,
+  };
 };
 
-export const deletePrompt = async (promptId: number) => {
-  await db.delete(prompts).where(eq(prompts.id, promptId));
+/** Removes the row from `prompt_lib` only; canonical `prompts` row remains for batches. */
+export const removePromptFromLib = async (
+  libraryId: number,
+): Promise<boolean> => {
+  const deleted = await db
+    .delete(promptLib)
+    .where(eq(promptLib.id, libraryId))
+    .returning({ id: promptLib.id });
+  return deleted.length > 0;
 };
 
 type ModelConfig = {
@@ -106,16 +165,19 @@ export const createSession = async (
   return session;
 };
 
-// Get a session by ID with batch prompt
+// Get a session by ID with batch prompt (resolved from prompts table)
 export const getSession = async (sessionId: number) => {
   const [result] = await db
     .select({
       session: sessions,
-      prompt: batches.prompt,
+      promptText: prompts.description,
+      promptTitle: prompts.title,
+      promptId: batches.promptId,
       batchName: batches.name,
     })
     .from(sessions)
     .leftJoin(batches, eq(sessions.batchId, batches.id))
+    .leftJoin(prompts, eq(batches.promptId, prompts.id))
     .where(eq(sessions.id, sessionId));
 
   if (!result) {
@@ -124,7 +186,9 @@ export const getSession = async (sessionId: number) => {
 
   return {
     ...result.session,
-    prompt: result.prompt,
+    promptText: result.promptText,
+    promptTitle: result.promptTitle,
+    promptId: result.promptId,
     batchName: result.batchName,
   };
 };
@@ -186,10 +250,22 @@ export const setOpencodeSessionId = async (
 
 export const createBatch = async (
   modelConfigs: ModelConfig[],
-  prompt?: string,
+  promptId: number,
 ) => {
+  const [existingPrompt] = await db
+    .select({ id: prompts.id })
+    .from(prompts)
+    .where(eq(prompts.id, promptId))
+    .limit(1);
+  if (!existingPrompt) {
+    throw new Error("Prompt not found");
+  }
+
   const name = autoGeneratedName();
-  const [batch] = await db.insert(batches).values({ name, prompt }).returning();
+  const [batch] = await db
+    .insert(batches)
+    .values({ name, promptId })
+    .returning();
   if (!batch) {
     throw new Error("Failed to create batch");
   }
@@ -199,25 +275,42 @@ export const createBatch = async (
 
 // Get all batches with session count only (slimmed down for list view)
 export const getAllBatches = async () => {
-  const result = await db
+  const batchRows = await db
     .select({
       id: batches.id,
       name: batches.name,
-      prompt: batches.prompt,
+      promptId: batches.promptId,
       createdAt: batches.createdAt,
-      sessionCount: count(sessions.id),
+      promptTitle: prompts.title,
+      promptText: prompts.description,
     })
     .from(batches)
-    .leftJoin(sessions, eq(batches.id, sessions.batchId))
-    .groupBy(batches.id)
+    .innerJoin(prompts, eq(batches.promptId, prompts.id))
     .orderBy(desc(batches.createdAt));
 
-  return result.map((batch) => ({
-    id: batch.id,
-    name: batch.name,
-    prompt: batch.prompt,
-    createdAt: batch.createdAt,
-    sessionCount: Number(batch.sessionCount || 0),
+  const countRows = await db
+    .select({
+      batchId: sessions.batchId,
+      sessionCount: count(sessions.id),
+    })
+    .from(sessions)
+    .groupBy(sessions.batchId);
+
+  const countByBatch = new Map<number, number>();
+  for (const r of countRows) {
+    if (r.batchId != null) {
+      countByBatch.set(r.batchId, Number(r.sessionCount ?? 0));
+    }
+  }
+
+  return batchRows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    promptId: row.promptId,
+    promptTitle: row.promptTitle,
+    promptText: row.promptText,
+    createdAt: row.createdAt,
+    sessionCount: countByBatch.get(row.id) ?? 0,
   }));
 };
 
@@ -228,8 +321,10 @@ export const getBatchById = async (batchId: number) => {
       // Batch fields
       batchId: batches.id,
       batchName: batches.name,
-      batchPrompt: batches.prompt,
+      batchPromptId: batches.promptId,
       batchCreatedAt: batches.createdAt,
+      promptTitle: prompts.title,
+      promptText: prompts.description,
       sessionId: sessions.id,
       modelId: sessions.modelId,
       providerId: sessions.providerId,
@@ -238,6 +333,7 @@ export const getBatchById = async (batchId: number) => {
       error: sessions.error,
     })
     .from(batches)
+    .innerJoin(prompts, eq(batches.promptId, prompts.id))
     .leftJoin(sessions, eq(sessions.batchId, batches.id))
     .where(eq(batches.id, batchId));
 
@@ -250,7 +346,9 @@ export const getBatchById = async (batchId: number) => {
   const batch = {
     id: firstRow.batchId,
     name: firstRow.batchName,
-    prompt: firstRow.batchPrompt,
+    promptId: firstRow.batchPromptId,
+    promptTitle: firstRow.promptTitle!,
+    promptText: firstRow.promptText!,
     createdAt: firstRow.batchCreatedAt,
     sessions: [] as Array<{
       id: number;

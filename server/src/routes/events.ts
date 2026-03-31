@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { getSession } from "../data/access";
 import { sessionEventManager } from "../events";
+import { parseWithSchema } from "../validation/http";
+import { sessionEventsParamsSchema } from "../validation/schemas";
 
 const router: Router = Router();
 
@@ -12,12 +14,9 @@ const router: Router = Router();
  *   data: {"message":"Thinking...","timestamp":1711468800000}
  */
 router.get("/data/:sessionId", async (req, res) => {
-  const sessionId = parseInt(req.params.sessionId);
-  if (isNaN(sessionId)) {
-    return res
-      .status(400)
-      .json({ success: false, error: "Invalid session ID" });
-  }
+  const params = parseWithSchema(sessionEventsParamsSchema, req.params, res);
+  if (!params) return;
+  const sessionId = params.sessionId;
 
   // Verify session exists
   const session = await getSession(sessionId);
