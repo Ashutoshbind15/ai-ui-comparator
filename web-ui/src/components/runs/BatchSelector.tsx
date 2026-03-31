@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router";
 import {
   Select,
   SelectContent,
@@ -12,14 +13,14 @@ const BATCH_SELECT_ALL = "__none__";
 export type BatchSelectorProps = {
   batches: BatchWithoutSessions[];
   selectedBatchId: number | null;
-  onSelect: (id: number | null) => void;
 };
 
 export function BatchSelector({
   batches,
   selectedBatchId,
-  onSelect,
 }: BatchSelectorProps) {
+  const navigate = useNavigate();
+
   return (
     <div className="flex items-center gap-2">
       <Select
@@ -28,17 +29,15 @@ export function BatchSelector({
         }
         onValueChange={(value) =>
           value === BATCH_SELECT_ALL
-            ? onSelect(null)
-            : onSelect(parseInt(value, 10))
+            ? navigate("/runs")
+            : navigate(`/runs/${parseInt(value, 10)}`)
         }
       >
         <SelectTrigger className="w-[220px]">
           <SelectValue placeholder="Select a batch..." />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={BATCH_SELECT_ALL}>
-            All running sessions
-          </SelectItem>
+          <SelectItem value={BATCH_SELECT_ALL}>All running sessions</SelectItem>
           {batches.map((batch) => (
             <SelectItem key={batch.id} value={batch.id.toString()}>
               {batch.name} ({batch.sessionCount ?? 0} sessions)

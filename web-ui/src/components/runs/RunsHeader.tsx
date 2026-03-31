@@ -7,7 +7,7 @@ import { PortStatus } from "./PortStatus";
 export type RunsHeaderProps = {
   batches: BatchWithoutSessions[] | undefined;
   selectedBatchId: number | null;
-  onNavigateBatch: (id: number | null) => void;
+  showBatchSelector?: boolean;
   runnableCount: number;
   onRunBatch: () => void;
   runBatchPending: boolean;
@@ -19,7 +19,6 @@ export type RunsHeaderProps = {
 export function RunsHeader({
   batches,
   selectedBatchId,
-  onNavigateBatch,
   runnableCount,
   onRunBatch,
   runBatchPending,
@@ -38,11 +37,7 @@ export function RunsHeader({
       </div>
       <div className="flex items-center gap-3">
         {batches && batches.length > 0 && (
-          <BatchSelector
-            batches={batches}
-            selectedBatchId={selectedBatchId}
-            onSelect={onNavigateBatch}
-          />
+          <BatchSelector batches={batches} selectedBatchId={selectedBatchId} />
         )}
         {selectedBatchId && runnableCount > 0 && (
           <Button
