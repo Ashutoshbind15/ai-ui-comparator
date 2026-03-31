@@ -20,6 +20,10 @@ export interface Session {
   id: number;
   batchId: number | null;
   batchName?: string | null;
+  /** Present when session is loaded with batch + prompt join (e.g. GET /sessions/:id). */
+  promptId?: number | null;
+  promptTitle?: string | null;
+  promptText?: string | null;
   opencodeSessionId: string | null;
   modelId: string;
   providerId: string;
@@ -33,7 +37,9 @@ export interface Session {
 export interface BatchWithoutSessions {
   id: number;
   name: string | null;
-  prompt: string | null;
+  promptId: number;
+  promptTitle: string;
+  promptText: string;
   createdAt: string;
   sessionCount?: number;
 }
@@ -41,7 +47,9 @@ export interface BatchWithoutSessions {
 export interface Batch {
   id: number;
   name: string | null;
-  prompt: string | null;
+  promptId: number;
+  promptTitle: string;
+  promptText: string;
   createdAt: string;
   sessions: Session[];
 }
@@ -62,21 +70,22 @@ export interface StarterTemplate {
 
 // ==================== PROMPTS ====================
 
+/** Library entry: `id` is the canonical prompt id (for batches); `libraryId` for remove-from-library. */
 export interface Prompt {
+  libraryId: number;
   id: number;
   title: string;
   description: string;
-  isDefault: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
 export const usePrompts = () => {
   return useQuery({
-    queryKey: ["prompts"],
+    queryKey: ["prompt-lib"],
     queryFn: async () => {
       try {
-        const { data } = await axios.get(`${API_BASE}/prompts`);
+        const { data } = await axios.get(`${API_BASE}/prompt-lib`);
         if (data.success) {
           return {
             prompts: data.data as Prompt[],
@@ -89,11 +98,11 @@ export const usePrompts = () => {
           error: data.error as string,
         };
       } catch (error) {
-        console.error("Error fetching prompts:", error);
+        console.error("Error fetching prompt library:", error);
         return {
           prompts: [] as Prompt[],
           success: false as const,
-          error: "Failed to fetch prompts",
+          error: "Failed to fetch prompt library",
         };
       }
     },
@@ -111,7 +120,7 @@ export const useCreatePrompt = () => {
       title: string;
       description: string;
     }) => {
-      const { data } = await axios.post(`${API_BASE}/prompts`, {
+      const { data } = await axios.post(`${API_BASE}/prompt-lib`, {
         title,
         description,
       });
@@ -121,7 +130,7 @@ export const useCreatePrompt = () => {
       throw new Error(data.error);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["prompts"] });
+      queryClient.invalidateQueries({ queryKey: ["prompt-lib"] });
     },
   });
 };
@@ -139,7 +148,7 @@ export const useUpdatePrompt = () => {
       title: string;
       description: string;
     }) => {
-      const { data } = await axios.put(`${API_BASE}/prompts/${id}`, {
+      const { data } = await axios.put(`${API_BASE}/prompt-lib/${id}`, {
         title,
         description,
       });
@@ -149,7 +158,7 @@ export const useUpdatePrompt = () => {
       throw new Error(data.error);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["prompts"] });
+      queryClient.invalidateQueries({ queryKey: ["prompt-lib"] });
     },
   });
 };
@@ -158,15 +167,20 @@ export const useDeletePrompt = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (id: number) => {
-      const { data } = await axios.delete(`${API_BASE}/prompts/${id}`);
+    mutationFn: async (libraryId: number) => {
+      const { data } = await axios.delete(
+        `${API_BASE}/prompt-lib/${libraryId}`,
+        {
+          validateStatus: (s) => (s >= 200 && s < 300) || s === 404,
+        },
+      );
       if (data.success) {
         return true;
       }
-      throw new Error(data.error);
+      throw new Error(data.error ?? "Failed to remove prompt from library");
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["prompts"] });
+      queryClient.invalidateQueries({ queryKey: ["prompt-lib"] });
     },
   });
 };
@@ -285,16 +299,16 @@ export const useCreateBatch = () => {
   return useMutation({
     mutationFn: async ({
       modelConfigs,
-      prompt,
+      promptId,
       starterTemplate,
     }: {
       modelConfigs: { providerId: string; id: string }[];
-      prompt?: string;
+      promptId: number;
       starterTemplate: string;
     }) => {
       const { data } = await axios.post(`${API_BASE}/batches`, {
         modelConfigs,
-        prompt,
+        promptId,
         starterTemplate,
       });
       if (data.success) {

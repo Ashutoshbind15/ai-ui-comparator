@@ -1,12 +1,10 @@
 import { Router } from "express";
-import {
-  PORT_RANGE_START,
-  PORT_RANGE_END,
-  getSessionIdForPort,
-} from "../ports";
+import { PORT_RANGE_START, PORT_RANGE_END, getSessionIdForPort } from "../ports";
 import { killProcessOnPort, getDevServerStatus } from "../utils";
 import { getSession } from "../data/access";
 import net from "net";
+import { parseWithSchema } from "../validation/http";
+import { managedPortParamsSchema } from "../validation/schemas";
 
 const router: Router = Router();
 
@@ -72,12 +70,9 @@ router.get("/devtools/ports", async (_req, res) => {
 });
 
 router.post("/devtools/ports/:port/kill", async (req, res) => {
-  const port = parseInt(req.params.port);
-  if (isNaN(port) || port < PORT_RANGE_START || port > PORT_RANGE_END) {
-    return res
-      .status(400)
-      .json({ success: false, error: "Invalid port number" });
-  }
+  const params = parseWithSchema(managedPortParamsSchema, req.params, res);
+  if (!params) return;
+  const port = params.port;
 
   try {
     await killProcessOnPort(port);

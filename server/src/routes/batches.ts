@@ -9,42 +9,39 @@ import {
   deleteSessionRowOnly,
   deleteBatchRowOnly,
 } from "../data/access";
-import { prepareSessionDeletion, removeBatchDirectoryIfExists, getDevServerStatus } from "../utils";
 import {
-  type StarterTemplateId,
-  parseStarterTemplateId,
-} from "../starters";
+  prepareSessionDeletion,
+  removeBatchDirectoryIfExists,
+  getDevServerStatus,
+} from "../utils";
+import { type StarterTemplateId, parseStarterTemplateId } from "../starters";
 import { triggerSessionRun } from "./sessions";
 import { getSessionPort } from "../ports";
+import { parseWithSchema } from "../validation/http";
+import {
+  addBatchSessionsBodySchema,
+  batchIdParamsSchema,
+  createBatchBodySchema,
+} from "../validation/schemas";
 
 const router: Router = Router();
 
 // Create a batch with sessions (without running the prompt yet)
 router.post("/batches", async (req, res) => {
-  const { modelConfigs, prompt: batchPrompt, starterTemplate } = req.body;
-  if (
-    !modelConfigs ||
-    !Array.isArray(modelConfigs) ||
-    modelConfigs.length === 0
-  ) {
-    return res.status(400).json({
-      success: false,
-      error: "modelConfigs is required and must be a non-empty array",
-    });
-  }
+  const body = parseWithSchema(createBatchBodySchema, req.body, res);
+  if (!body) return;
 
-  let starterTemplateId: StarterTemplateId;
-  try {
-    starterTemplateId = parseStarterTemplateId(starterTemplate);
-  } catch (error) {
-    const errorMessage =
-      error instanceof Error ? error.message : "Invalid starter template";
-    return res.status(400).json({ success: false, error: errorMessage });
-  }
+  const { modelConfigs, promptId: parsedPromptId, starterTemplate: starterTemplateId } =
+    body;
 
   try {
-    // Create batch with the prompt
-    const batch = await createBatch(modelConfigs, batchPrompt);
+    const batch = await createBatch(
+      modelConfigs.map((c) => ({
+        providerId: c.providerId,
+        modelId: c.id,
+      })),
+      parsedPromptId,
+    );
 
     // Create all sessions upfront in setup_pending state
     const sessionInfos: {
@@ -89,18 +86,13 @@ router.post("/batches", async (req, res) => {
 
 // Add sessions (models) to an existing batch — uses the same starter as existing sessions
 router.post("/batches/:id/sessions", async (req, res) => {
-  const batchId = parseInt(req.params.id);
-  if (isNaN(batchId)) {
-    return res.status(400).json({ success: false, error: "Invalid batch ID" });
-  }
+  const params = parseWithSchema(batchIdParamsSchema, req.params, res);
+  if (!params) return;
+  const batchId = params.id;
 
-  const { modelConfigs } = req.body;
-  if (!modelConfigs || !Array.isArray(modelConfigs) || modelConfigs.length === 0) {
-    return res.status(400).json({
-      success: false,
-      error: "modelConfigs is required and must be a non-empty array",
-    });
-  }
+  const body = parseWithSchema(addBatchSessionsBodySchema, req.body, res);
+  if (!body) return;
+  const { modelConfigs } = body;
 
   try {
     const batch = await getBatchById(batchId);
@@ -117,7 +109,9 @@ router.post("/batches/:id/sessions", async (req, res) => {
 
     let starterTemplateId: StarterTemplateId;
     try {
-      starterTemplateId = parseStarterTemplateId(batch.sessions[0]!.starterTemplate);
+      starterTemplateId = parseStarterTemplateId(
+        batch.sessions[0]!.starterTemplate,
+      );
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : "Invalid starter template";
@@ -129,19 +123,12 @@ router.post("/batches/:id/sessions", async (req, res) => {
     );
 
     const skippedDuplicates: { providerId: string; id: string }[] = [];
-    const added: { sessionId: number; modelConfig: { providerId: string; id: string } }[] =
-      [];
+    const added: {
+      sessionId: number;
+      modelConfig: { providerId: string; id: string };
+    }[] = [];
 
-    for (const modelConfig of modelConfigs as {
-      providerId: string;
-      id: string;
-    }[]) {
-      if (!modelConfig?.providerId || !modelConfig?.id) {
-        return res.status(400).json({
-          success: false,
-          error: "Each modelConfig must include providerId and id",
-        });
-      }
+    for (const modelConfig of modelConfigs) {
       const key = `${modelConfig.providerId}\0${modelConfig.id}`;
       if (existing.has(key)) {
         skippedDuplicates.push({
@@ -190,10 +177,9 @@ router.post("/batches/:id/sessions", async (req, res) => {
 
 // Run every session in the batch that is still uninitialized or setup_failed
 router.post("/batches/:id/run", async (req, res) => {
-  const batchId = parseInt(req.params.id);
-  if (isNaN(batchId)) {
-    return res.status(400).json({ success: false, error: "Invalid batch ID" });
-  }
+  const params = parseWithSchema(batchIdParamsSchema, req.params, res);
+  if (!params) return;
+  const batchId = params.id;
 
   try {
     const batch = await getBatchById(batchId);
@@ -259,10 +245,9 @@ router.get("/batches", async (req, res) => {
 
 // Delete a batch and all of its sessions (cleanup processes + directories)
 router.delete("/batches/:id", async (req, res) => {
-  const batchId = parseInt(req.params.id);
-  if (isNaN(batchId)) {
-    return res.status(400).json({ success: false, error: "Invalid batch ID" });
-  }
+  const params = parseWithSchema(batchIdParamsSchema, req.params, res);
+  if (!params) return;
+  const batchId = params.id;
 
   try {
     if (!(await batchExists(batchId))) {
@@ -311,10 +296,9 @@ router.delete("/batches/:id", async (req, res) => {
 
 // Get a specific batch by ID
 router.get("/batches/:id", async (req, res) => {
-  const batchId = parseInt(req.params.id);
-  if (isNaN(batchId)) {
-    return res.status(400).json({ success: false, error: "Invalid batch ID" });
-  }
+  const params = parseWithSchema(batchIdParamsSchema, req.params, res);
+  if (!params) return;
+  const batchId = params.id;
 
   try {
     const batch = await getBatchById(batchId);

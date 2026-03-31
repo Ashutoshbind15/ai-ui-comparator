@@ -1,10 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useOutletContext, useParams } from "react-router";
-import {
-  useBatches,
-  useDeleteSession,
-  type Session,
-} from "@/hooks/queries";
+import { useBatches, useDeleteSession, type Session } from "@/hooks/queries";
 import { AddModelsToBatch } from "@/components/runs/AddModelsToBatch";
 import { RunsEmptyState } from "@/components/runs/RunsEmptyState";
 import { RunsPromptBanner } from "@/components/runs/RunsPromptBanner";
@@ -47,9 +43,14 @@ export default function RunDetail() {
 
   return (
     <>
-      {selectedBatch?.prompt && (
-        <RunsPromptBanner prompt={selectedBatch.prompt} />
-      )}
+      {selectedBatch != null &&
+        (selectedBatch.promptTitle.trim() !== "" ||
+          selectedBatch.promptText.trim() !== "") && (
+          <RunsPromptBanner
+            promptTitle={selectedBatch.promptTitle}
+            promptText={selectedBatch.promptText}
+          />
+        )}
 
       {batchIdParam && (
         <div className="px-6 py-3 border-b bg-background">

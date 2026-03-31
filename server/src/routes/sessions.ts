@@ -18,13 +18,17 @@ import {
   setOpencodeSessionId,
   getSession,
   getSessionsByIds,
-  getBatchById,
   deleteSessionAfterCleanup,
 } from "../data/access";
 import { findAndReservePort, releasePort, getSessionPort } from "../ports";
 import { sessionEventManager } from "../events";
 import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
 import { resolveSessionAbsolutePath } from "../session-paths";
+import { parseWithSchema } from "../validation/http";
+import {
+  sessionIdParamsSchema,
+  sessionRunBodySchema,
+} from "../validation/schemas";
 
 const router: Router = Router();
 
@@ -156,13 +160,12 @@ export async function triggerSessionRun(
     };
   }
 
-  const batch = session.batchId ? await getBatchById(session.batchId) : null;
-  const promptMessage = message || batch?.prompt;
+  const promptMessage = message || session.promptText;
 
   if (!promptMessage) {
     return {
       ok: false,
-      error: "No message provided and batch has no stored prompt",
+      error: "No message provided and the batch has no linked prompt text",
       statusCode: 400,
     };
   }
@@ -205,12 +208,9 @@ router.get("/sessions/running", async (req, res) => {
 });
 
 router.delete("/sessions/:id", async (req, res) => {
-  const sessionId = parseInt(req.params.id);
-  if (isNaN(sessionId)) {
-    return res
-      .status(400)
-      .json({ success: false, error: "Invalid session ID" });
-  }
+  const params = parseWithSchema(sessionIdParamsSchema, req.params, res);
+  if (!params) return;
+  const sessionId = params.id;
 
   try {
     const prep = await prepareSessionDeletion(sessionId);
@@ -247,12 +247,9 @@ router.delete("/sessions/:id", async (req, res) => {
 });
 
 router.get("/sessions/:id", async (req, res) => {
-  const sessionId = parseInt(req.params.id);
-  if (isNaN(sessionId)) {
-    return res
-      .status(400)
-      .json({ success: false, error: "Invalid session ID" });
-  }
+  const params = parseWithSchema(sessionIdParamsSchema, req.params, res);
+  if (!params) return;
+  const sessionId = params.id;
 
   try {
     const session = await getSession(sessionId);
@@ -273,14 +270,13 @@ router.get("/sessions/:id", async (req, res) => {
 });
 
 router.post("/sessions/:id/run", async (req, res) => {
-  const sessionId = parseInt(req.params.id);
-  if (isNaN(sessionId)) {
-    return res
-      .status(400)
-      .json({ success: false, error: "Invalid session ID" });
-  }
+  const params = parseWithSchema(sessionIdParamsSchema, req.params, res);
+  if (!params) return;
+  const sessionId = params.id;
 
-  const { message } = req.body;
+  const body = parseWithSchema(sessionRunBodySchema, req.body, res);
+  if (!body) return;
+  const { message } = body;
 
   try {
     const result = await triggerSessionRun(sessionId, message);
@@ -306,12 +302,9 @@ router.post("/sessions/:id/run", async (req, res) => {
 });
 
 router.post("/sessions/:id/start-dev", async (req, res) => {
-  const sessionId = parseInt(req.params.id);
-  if (isNaN(sessionId)) {
-    return res
-      .status(400)
-      .json({ success: false, error: "Invalid session ID" });
-  }
+  const params = parseWithSchema(sessionIdParamsSchema, req.params, res);
+  if (!params) return;
+  const sessionId = params.id;
 
   try {
     const session = await getSession(sessionId);
@@ -374,12 +367,9 @@ router.post("/sessions/:id/start-dev", async (req, res) => {
 });
 
 router.post("/sessions/:id/stop-dev", async (req, res) => {
-  const sessionId = parseInt(req.params.id);
-  if (isNaN(sessionId)) {
-    return res
-      .status(400)
-      .json({ success: false, error: "Invalid session ID" });
-  }
+  const params = parseWithSchema(sessionIdParamsSchema, req.params, res);
+  if (!params) return;
+  const sessionId = params.id;
 
   try {
     const session = await getSession(sessionId);

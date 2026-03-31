@@ -4,7 +4,6 @@ import {
   pgTable,
   text,
   timestamp,
-  boolean,
 } from "drizzle-orm/pg-core";
 
 // ==================== PROMPTS ====================
@@ -13,9 +12,18 @@ export const prompts = pgTable("prompts", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
   title: text().notNull(),
   description: text().notNull(),
-  isDefault: boolean().notNull().default(false),
   createdAt: timestamp().notNull().defaultNow(),
   updatedAt: timestamp().notNull().defaultNow(),
+});
+
+/** Single-user library: which canonical prompts appear in the UI. */
+export const promptLib = pgTable("prompt_lib", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  promptId: integer()
+    .notNull()
+    .references(() => prompts.id)
+    .unique(),
+  createdAt: timestamp().notNull().defaultNow(),
 });
 
 // ==================== SESSIONS & BATCHES ====================
@@ -33,7 +41,9 @@ export const sessionStatusEnum = pgEnum("session_status", [
 export const batches = pgTable("batches", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
   name: text(),
-  prompt: text(),
+  promptId: integer()
+    .notNull()
+    .references(() => prompts.id),
   createdAt: timestamp().notNull().defaultNow(),
 });
 
