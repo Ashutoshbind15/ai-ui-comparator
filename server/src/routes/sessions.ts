@@ -2,7 +2,7 @@ import { Router } from "express";
 import {
   configureSubDirectory,
   createOpencodeSession,
-  prompt,
+  promptAsync,
   startDevServer,
   stopDevServer,
   getDevServerStatus,
@@ -77,7 +77,8 @@ async function runAgentSessionWithDevServer(
     sessionEventManager.startListening(sessionId, codePath);
 
     try {
-      await prompt(
+      // Fire the async prompt — returns immediately (204 No Content).
+      await promptAsync(
         opencodeClient,
         opencodeSession.data.id,
         message,
@@ -86,6 +87,10 @@ async function runAgentSessionWithDevServer(
         codePath,
         starterTemplate,
       );
+
+      // Wait for the agent to finish by observing the SSE event stream
+      // (busy → idle transition).  Default timeout: 30 minutes.
+      await sessionEventManager.waitForCompletion(sessionId);
     } finally {
       sessionEventManager.stopListening(sessionId);
     }

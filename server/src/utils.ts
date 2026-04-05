@@ -65,7 +65,12 @@ export const getProviders = async (client: OpencodeClient) => {
   return providers.data;
 };
 
-export const prompt = async (
+/**
+ * Fire-and-forget: tell the opencode server to start processing the prompt
+ * asynchronously.  This calls `POST /session/{id}/prompt_async` which returns
+ * 204 immediately — the actual work is tracked via SSE events.
+ */
+export const promptAsync = async (
   client: OpencodeClient,
   opencodeSessionId: string,
   userPrompt: string,
@@ -75,7 +80,7 @@ export const prompt = async (
   starterTemplateId: StarterTemplateId,
 ) => {
   const systemPrompt = getStarterSystemPrompt(starterTemplateId);
-  const response = await client.session.prompt({
+  const response = await client.session.promptAsync({
     body: {
       ...(systemPrompt ? { system: systemPrompt } : {}),
       parts: [

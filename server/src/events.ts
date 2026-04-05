@@ -130,6 +130,12 @@ interface SessionStream {
   keepaliveTimer: ReturnType<typeof setInterval> | null;
   directory: string;
   status: "listening" | "stopped";
+  /** Tracks whether we've seen a "busy" status for the current prompt. */
+  seenBusy: boolean;
+  /** Resolves when the session transitions from busy → idle (prompt complete). */
+  completionPromise: Promise<void>;
+  completionResolve: () => void;
+  completionReject: (err: Error) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -149,12 +155,24 @@ class SessionEventManager {
 
     const abortController = new AbortController();
 
+    // Create completion promise that resolves when the agent finishes (busy → idle)
+    let completionResolve!: () => void;
+    let completionReject!: (err: Error) => void;
+    const completionPromise = new Promise<void>((resolve, reject) => {
+      completionResolve = resolve;
+      completionReject = reject;
+    });
+
     const entry: SessionStream = {
       abortController,
       client: null,
       keepaliveTimer: null,
       directory,
       status: "listening",
+      seenBusy: false,
+      completionPromise,
+      completionResolve,
+      completionReject,
     };
     this.streams.set(sessionId, entry);
 
@@ -235,6 +253,45 @@ class SessionEventManager {
     entry.client = null;
   }
 
+  /**
+   * Wait for the agent to finish processing a prompt (busy → idle transition).
+   * Returns a promise that resolves when the agent is done, or rejects on error
+   * or timeout.
+   *
+   * @param timeoutMs Maximum time to wait (default: 30 minutes).
+   */
+  waitForCompletion(
+    sessionId: number,
+    timeoutMs: number = 30 * 60 * 1000,
+  ): Promise<void> {
+    const entry = this.streams.get(sessionId);
+    if (!entry) {
+      return Promise.reject(
+        new Error(`No active listener for session ${sessionId}`),
+      );
+    }
+
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(
+          new Error(
+            `waitForCompletion timed out after ${timeoutMs / 1000}s for session ${sessionId}`,
+          ),
+        );
+      }, timeoutMs);
+
+      entry.completionPromise
+        .then(() => {
+          clearTimeout(timer);
+          resolve();
+        })
+        .catch((err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+    });
+  }
+
   // -----------------------------------------------------------------------
   // Internal
   // -----------------------------------------------------------------------
@@ -253,6 +310,17 @@ class SessionEventManager {
         // If we've been told to stop, break out
         if (entry.status === "stopped") break;
 
+        // Track busy → idle transitions for completion detection
+        if (event.type === "session.status") {
+          const { status } = (event as EventSessionStatus).properties;
+          if (status.type === "busy") {
+            entry.seenBusy = true;
+          } else if (status.type === "idle" && entry.seenBusy) {
+            // Agent finished: busy → idle transition detected
+            entry.completionResolve();
+          }
+        }
+
         const mapped = eventMapper(event);
         if (!mapped) continue;
 
@@ -261,12 +329,24 @@ class SessionEventManager {
           writeSseEvent(entry.client, mapped);
         }
       }
+
+      // If the stream ended without a busy→idle transition, reject so the
+      // caller isn't left hanging forever.
+      entry.completionReject(
+        new Error("Event stream ended before completion was detected"),
+      );
     } catch (err: unknown) {
       // AbortError is expected when we call stopListening()
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (err instanceof Error && err.name === "AbortError") {
+        // Don't reject — stopListening() handles its own cleanup
+        return;
+      }
       console.error(
         `[events] Session ${sessionId} stream error:`,
         err instanceof Error ? err.message : err,
+      );
+      entry.completionReject(
+        err instanceof Error ? err : new Error(String(err)),
       );
     }
   }
