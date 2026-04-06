@@ -17,6 +17,7 @@ export type StarterSetupConfig = {
 
 export enum StarterTemplateId {
   ReactTsViteTailwindV4 = "react-ts-vite-tailwind-v4",
+  ReactTsViteReactrouterTailwindV4 = "react-ts-vite-reactrouter-tailwind-v4",
 }
 
 export type StarterTemplateDefinition = {
@@ -54,6 +55,39 @@ export const starterTemplates: Record<
       language: "typescript",
       styling: "tailwindcss-v4",
       entrypoints: ["src/main.tsx", "src/App.tsx", "src/index.css"],
+    },
+  },
+  "react-ts-vite-reactrouter-tailwind-v4": {
+    id: StarterTemplateId.ReactTsViteReactrouterTailwindV4,
+    name: "React + TypeScript + Vite + React Router + Tailwind v4",
+    description:
+      "React app with Vite, TypeScript, Tailwind CSS v4, React Router v7 (package react-router), layout shell, and pnpm.",
+    templatePath: path.join(
+      startersRoot,
+      "react-ts-vite-reactrouter-tailwind-v4",
+    ),
+    prompt: `You are working inside a React + TypeScript + Vite + Tailwind CSS v4 starter that uses React Router v7 (import from "react-router").
+Routing lives in src/main.tsx: BrowserRouter, Routes, and Route elements. Shared chrome uses src/components/layout/Layout.tsx (Outlet for nested routes) and src/components/layout/Navbar.tsx.
+The home route "/" renders src/pages/App.tsx. Add new pages under src/pages/ and register Route entries in src/main.tsx. Prefer editing existing files over replacing the whole scaffold.`,
+    setup: {
+      cleanupPaths: ["node_modules"],
+      installCommand: "pnpm",
+      installArgs: ["install", "--frozen-lockfile"],
+    },
+    metadata: {
+      packageManager: "pnpm",
+      framework: "react",
+      bundler: "vite",
+      language: "typescript",
+      styling: "tailwindcss-v4",
+      routing: "react-router-v7",
+      entrypoints: [
+        "src/main.tsx",
+        "src/pages/App.tsx",
+        "src/components/layout/Layout.tsx",
+        "src/components/layout/Navbar.tsx",
+        "src/index.css",
+      ],
     },
   },
 };

@@ -134,6 +134,7 @@ Starter templates live in `starters/` and are configured through the server-side
 registry in `server/src/starters.ts`. Currently:
 
 - `react-ts-vite-tailwind-v4/` - React + TypeScript + Vite + Tailwind CSS v4
+- `react-ts-vite-reactrouter-tailwind-v4/` - Same stack plus React Router v7 (layout + `src/pages/`)
 
 Each starter can define setup behavior and internal prompt metadata that the
 server applies during directory setup and agent prompting.
@@ -151,7 +152,7 @@ AWS_ACCESS_KEY_ID=
 AWS_SECRET_ACCESS_KEY=
 PROMPT=                 # The prompt to execute
 MODEL_ID=               # e.g., "claude-sonnet-4-20250514"
-TEMPLATE=               # e.g., "react-ts-vite-tailwind-v4"
+TEMPLATE=               # e.g., "react-ts-vite-tailwind-v4" or "react-ts-vite-reactrouter-tailwind-v4"
 ```
 
 ## Docker Services

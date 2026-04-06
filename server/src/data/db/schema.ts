@@ -54,7 +54,10 @@ export const sessions = pgTable("sessions", {
   modelId: text().notNull(),
   providerId: text().notNull(),
   starterTemplate: text("starter_template", {
-    enum: ["react-ts-vite-tailwind-v4"],
+    enum: [
+      "react-ts-vite-tailwind-v4",
+      "react-ts-vite-reactrouter-tailwind-v4",
+    ],
   })
     .notNull()
     .default("react-ts-vite-tailwind-v4"),
