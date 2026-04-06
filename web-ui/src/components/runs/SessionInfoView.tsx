@@ -48,7 +48,11 @@ export function SessionInfoView({
         {session.status === "setup_pending" && (
           <>
             <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin text-muted-foreground/50" />
-            <p className="text-sm">Setting up environment...</p>
+            <p className="text-sm font-medium text-foreground">Run started</p>
+            <p className="text-xs text-muted-foreground mt-1 max-w-xs mx-auto">
+              Setting up the workspace and agent. This usually takes a few
+              seconds.
+            </p>
           </>
         )}
         {session.status === "prompting" &&
@@ -72,7 +76,7 @@ export function SessionInfoView({
               aria-live="polite"
               aria-label="Agent progress"
             >
-              {progressSteps.map((step, i) => (
+              {[...progressSteps].reverse().map((step, i) => (
                 <ProgressStepRow key={i} step={step} />
               ))}
             </ul>

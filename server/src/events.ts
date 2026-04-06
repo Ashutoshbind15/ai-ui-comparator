@@ -1,6 +1,7 @@
 import type { Response } from "express";
 import type {
   Event as OpencodeEvent,
+  EventMessageUpdated,
   EventSessionStatus,
   EventMessagePartUpdated,
   EventCommandExecuted,
@@ -10,6 +11,7 @@ import type {
   EventFileEdited,
 } from "@opencode-ai/sdk";
 import { opencodeClient } from "./lib";
+import { getOpencodeErrorMessage } from "./opencode-errors";
 
 // ---------------------------------------------------------------------------
 // Event Mapper – transforms raw opencode SDK events into simple user-facing
@@ -56,6 +58,18 @@ function eventMapper(event: OpencodeEvent): MappedEvent | null {
       return null;
     }
 
+    case "message.updated": {
+      const { info } = (event as EventMessageUpdated).properties;
+      if (info.role !== "assistant" || !info.error) {
+        return null;
+      }
+      return {
+        type: "error",
+        message: `Error: ${getOpencodeErrorMessage(info.error)}`,
+        timestamp: ts,
+      };
+    }
+
     case "command.executed": {
       const { name } = (event as EventCommandExecuted).properties;
       return { type: "command", message: `Running: ${name}`, timestamp: ts };
@@ -72,11 +86,7 @@ function eventMapper(event: OpencodeEvent): MappedEvent | null {
 
     case "session.error": {
       const { error } = (event as EventSessionError).properties;
-      const message = error
-        ? "message" in error
-          ? error.message
-          : "Unknown error"
-        : "Unknown error";
+      const message = getOpencodeErrorMessage(error);
       return { type: "error", message: `Error: ${message}`, timestamp: ts };
     }
 
@@ -130,6 +140,8 @@ interface SessionStream {
   keepaliveTimer: ReturnType<typeof setInterval> | null;
   directory: string;
   status: "listening" | "stopped";
+  sessionFailure: string | null;
+  completionSettled: boolean;
   /** Tracks whether we've seen a "busy" status for the current prompt. */
   seenBusy: boolean;
   /** Resolves when the session transitions from busy → idle (prompt complete). */
@@ -169,6 +181,8 @@ class SessionEventManager {
       keepaliveTimer: null,
       directory,
       status: "listening",
+      sessionFailure: null,
+      completionSettled: false,
       seenBusy: false,
       completionPromise,
       completionResolve,
@@ -192,7 +206,7 @@ class SessionEventManager {
   /**
    * Stop consuming events for a session and notify the connected client.
    */
-  stopListening(sessionId: number): void {
+  stopListening(sessionId: number, finalMessage: string = "Session completed"): void {
     const entry = this.streams.get(sessionId);
     if (!entry) return;
 
@@ -203,7 +217,7 @@ class SessionEventManager {
     if (entry.client) {
       writeSseEvent(entry.client, {
         type: "stream.ended",
-        message: "Session completed",
+        message: finalMessage,
         timestamp: Date.now(),
       });
     }
@@ -251,6 +265,10 @@ class SessionEventManager {
       entry.keepaliveTimer = null;
     }
     entry.client = null;
+  }
+
+  getSessionFailure(sessionId: number): string | null {
+    return this.streams.get(sessionId)?.sessionFailure ?? null;
   }
 
   /**
@@ -317,8 +335,24 @@ class SessionEventManager {
             entry.seenBusy = true;
           } else if (status.type === "idle" && entry.seenBusy) {
             // Agent finished: busy → idle transition detected
-            entry.completionResolve();
+            this.resolveCompletion(entry);
           }
+        }
+
+        if (event.type === "message.updated") {
+          const { info } = (event as EventMessageUpdated).properties;
+          if (info.role === "assistant" && info.error) {
+            const message = getOpencodeErrorMessage(info.error);
+            entry.sessionFailure = message;
+            this.rejectCompletion(entry, new Error(message));
+          }
+        }
+
+        if (event.type === "session.error") {
+          const { error } = (event as EventSessionError).properties;
+          const message = getOpencodeErrorMessage(error);
+          entry.sessionFailure = message;
+          this.rejectCompletion(entry, new Error(message));
         }
 
         const mapped = eventMapper(event);
@@ -332,7 +366,8 @@ class SessionEventManager {
 
       // If the stream ended without a busy→idle transition, reject so the
       // caller isn't left hanging forever.
-      entry.completionReject(
+      this.rejectCompletion(
+        entry,
         new Error("Event stream ended before completion was detected"),
       );
     } catch (err: unknown) {
@@ -345,10 +380,23 @@ class SessionEventManager {
         `[events] Session ${sessionId} stream error:`,
         err instanceof Error ? err.message : err,
       );
-      entry.completionReject(
+      this.rejectCompletion(
+        entry,
         err instanceof Error ? err : new Error(String(err)),
       );
     }
+  }
+
+  private resolveCompletion(entry: SessionStream): void {
+    if (entry.completionSettled) return;
+    entry.completionSettled = true;
+    entry.completionResolve();
+  }
+
+  private rejectCompletion(entry: SessionStream, error: Error): void {
+    if (entry.completionSettled) return;
+    entry.completionSettled = true;
+    entry.completionReject(error);
   }
 
   private cleanup(sessionId: number): void {

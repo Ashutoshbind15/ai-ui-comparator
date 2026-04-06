@@ -382,6 +382,28 @@ export const useRunBatch = () => {
       }
       throw new Error(data.error);
     },
+    onMutate: async (batchId) => {
+      await queryClient.cancelQueries({ queryKey: ["batches", batchId] });
+      const previousBatch = queryClient.getQueryData<Batch>(["batches", batchId]);
+      queryClient.setQueryData<Batch | undefined>(["batches", batchId], (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          sessions: old.sessions.map((s) =>
+            s.status === "uninitialized" || s.status === "setup_failed"
+              ? { ...s, status: "setup_pending" as const, error: null }
+              : s,
+          ),
+        };
+      });
+      return { previousBatch, batchId };
+    },
+    onError: (_err, batchId, context) => {
+      const ctx = context as { previousBatch?: Batch } | undefined;
+      if (ctx?.previousBatch !== undefined) {
+        queryClient.setQueryData(["batches", batchId], ctx.previousBatch);
+      }
+    },
     onSuccess: (_data, batchId) => {
       queryClient.invalidateQueries({ queryKey: ["batches"] });
       queryClient.invalidateQueries({ queryKey: ["batches", batchId] });
@@ -407,6 +429,13 @@ export const useRunningSessions = () => {
   });
 };
 
+export type RunSessionVariables = {
+  sessionId: number;
+  message?: string;
+  /** Used for optimistic cache update on the batch detail query. */
+  batchId?: number | null;
+};
+
 export const useRunSession = () => {
   const queryClient = useQueryClient();
 
@@ -414,10 +443,7 @@ export const useRunSession = () => {
     mutationFn: async ({
       sessionId,
       message,
-    }: {
-      sessionId: number;
-      message?: string;
-    }) => {
+    }: RunSessionVariables) => {
       const { data } = await axios.post(
         `${API_BASE}/sessions/${sessionId}/run`,
         {
@@ -428,6 +454,33 @@ export const useRunSession = () => {
         return data.data;
       }
       throw new Error(data.error);
+    },
+    onMutate: async ({ sessionId, batchId }) => {
+      if (batchId == null) return {};
+
+      await queryClient.cancelQueries({ queryKey: ["batches", batchId] });
+      const previousBatch = queryClient.getQueryData<Batch>(["batches", batchId]);
+      queryClient.setQueryData<Batch | undefined>(["batches", batchId], (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          sessions: old.sessions.map((s) =>
+            s.id === sessionId &&
+            (s.status === "uninitialized" || s.status === "setup_failed")
+              ? { ...s, status: "setup_pending" as const, error: null }
+              : s,
+          ),
+        };
+      });
+      return { previousBatch, batchId };
+    },
+    onError: (_err, vars, context) => {
+      const ctx = context as
+        | { previousBatch?: Batch; batchId?: number }
+        | undefined;
+      if (ctx?.previousBatch !== undefined && vars.batchId != null) {
+        queryClient.setQueryData(["batches", vars.batchId], ctx.previousBatch);
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["sessions"] });

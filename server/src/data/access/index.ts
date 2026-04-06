@@ -1,4 +1,4 @@
-import { eq, desc, count, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, or } from "drizzle-orm";
 import { db } from "../db";
 import { batches, sessions, prompts, promptLib } from "../db/schema";
 import type { StarterTemplateId } from "../../starters";
@@ -204,10 +204,14 @@ export const getSessionsByIds = async (ids: number[]) => {
     .leftJoin(batches, eq(sessions.batchId, batches.id))
     .where(inArray(sessions.id, ids));
 
-  return result.map((r) => ({
-    ...r.session,
-    batchName: r.batchName,
-  }));
+  const idOrder = new Map(ids.map((id, index) => [id, index]));
+
+  return result
+    .map((r) => ({
+      ...r.session,
+      batchName: r.batchName,
+    }))
+    .sort((a, b) => (idOrder.get(a.id) ?? 0) - (idOrder.get(b.id) ?? 0));
 };
 
 // Update session status (and optionally error)
@@ -228,6 +232,29 @@ export const updateSessionStatus = async (
     throw new Error("Failed to update session");
   }
   return session;
+};
+
+/**
+ * Atomically move a session from runnable states into setup_pending.
+ * Prevents duplicate /run handling when two requests race.
+ */
+export const tryClaimSessionForRun = async (
+  sessionId: number,
+): Promise<boolean> => {
+  const updated = await db
+    .update(sessions)
+    .set({ status: "setup_pending", error: null })
+    .where(
+      and(
+        eq(sessions.id, sessionId),
+        or(
+          eq(sessions.status, "uninitialized"),
+          eq(sessions.status, "setup_failed"),
+        ),
+      ),
+    )
+    .returning({ id: sessions.id });
+  return updated.length > 0;
 };
 
 // Set opencodeSessionId for a session (separate from status updates)
@@ -335,7 +362,8 @@ export const getBatchById = async (batchId: number) => {
     .from(batches)
     .innerJoin(prompts, eq(batches.promptId, prompts.id))
     .leftJoin(sessions, eq(sessions.batchId, batches.id))
-    .where(eq(batches.id, batchId));
+    .where(eq(batches.id, batchId))
+    .orderBy(asc(sessions.id));
 
   if (result.length === 0) {
     return null;

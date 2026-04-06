@@ -19,9 +19,11 @@ import {
   getSession,
   getSessionsByIds,
   deleteSessionAfterCleanup,
+  tryClaimSessionForRun,
 } from "../data/access";
 import { findAndReservePort, releasePort, getSessionPort } from "../ports";
 import { sessionEventManager } from "../events";
+import { getLatestAssistantMessageError } from "../opencode-errors";
 import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
 import { resolveSessionAbsolutePath } from "../session-paths";
 import { parseWithSchema } from "../validation/http";
@@ -76,6 +78,7 @@ async function runAgentSessionWithDevServer(
 
     sessionEventManager.startListening(sessionId, codePath);
 
+    let streamEndMessage = "Session completed";
     try {
       // Fire the async prompt — returns immediately (204 No Content).
       await promptAsync(
@@ -91,8 +94,25 @@ async function runAgentSessionWithDevServer(
       // Wait for the agent to finish by observing the SSE event stream
       // (busy → idle transition).  Default timeout: 30 minutes.
       await sessionEventManager.waitForCompletion(sessionId);
+
+      const assistantError =
+        sessionEventManager.getSessionFailure(sessionId) ??
+        (await getLatestAssistantMessageError(
+          opencodeClient,
+          opencodeSession.data.id,
+          codePath,
+        ));
+      if (assistantError) {
+        streamEndMessage = `Session failed: ${assistantError}`;
+        throw new Error(assistantError);
+      }
+    } catch (error) {
+      streamEndMessage = `Session failed: ${
+        error instanceof Error ? error.message : "Unknown error"
+      }`;
+      throw error;
     } finally {
-      sessionEventManager.stopListening(sessionId);
+      sessionEventManager.stopListening(sessionId, streamEndMessage);
     }
 
     await updateSessionStatus(sessionId, "completed");
@@ -182,6 +202,16 @@ export async function triggerSessionRun(
     providerId: session.providerId,
     modelId: session.modelId,
   });
+
+  const claimed = await tryClaimSessionForRun(sessionId);
+  if (!claimed) {
+    return {
+      ok: false,
+      error:
+        "Session is already starting or no longer runnable. Refresh if this persists.",
+      statusCode: 409,
+    };
+  }
 
   runAgentSessionWithDevServer(
     sessionId,

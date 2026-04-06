@@ -37,7 +37,10 @@ export function SessionCard({
   const isDevRunning = session.devServerStatus === "running";
 
   const handleRunSession = () => {
-    runSession.mutate({ sessionId: session.id });
+    runSession.mutate({
+      sessionId: session.id,
+      batchId: session.batchId,
+    });
   };
 
   const handleStartDev = () => {
