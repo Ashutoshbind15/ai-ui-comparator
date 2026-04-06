@@ -7,8 +7,8 @@ const opencode = await createOpencode({
     permission: {
       edit: "allow",
       bash: {
-        "bun run lint": "allow",
-        "bun run build": "allow",
+        "pnpm run lint": "allow",
+        "pnpm run build": "allow",
         "*": "deny",
       },
       webfetch: "allow",

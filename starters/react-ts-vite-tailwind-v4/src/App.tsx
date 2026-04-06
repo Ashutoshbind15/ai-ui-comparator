@@ -1,5 +1,5 @@
-function App() {
-  return <div>Hello World</div>;
-}
+const App = () => {
+  return <div className="text-xl">Hello Worl!d</div>;
+};
 
 export default App;
