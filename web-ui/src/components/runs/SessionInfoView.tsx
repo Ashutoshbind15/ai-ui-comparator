@@ -32,17 +32,18 @@ export function SessionInfoView({
   return (
     <div
       className={cn(
-        "h-full min-h-0 w-full",
+        "h-full min-h-0 w-full flex flex-col",
         session.status === "prompting" && progressSteps.length > 0
-          ? "flex flex-col text-foreground"
-          : "flex items-center justify-center text-muted-foreground",
+          ? "text-foreground"
+          : "items-center justify-center text-muted-foreground",
       )}
     >
       <div
         className={cn(
+          "flex flex-col min-h-0 w-full",
           session.status === "prompting" && progressSteps.length > 0
-            ? "flex min-h-0 flex-1 flex-col"
-            : "p-8 text-center",
+            ? "flex-1"
+            : "p-8 text-center items-center justify-center",
         )}
       >
         {session.status === "setup_pending" && (
@@ -72,7 +73,7 @@ export function SessionInfoView({
             </div>
           ) : (
             <ul
-              className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden px-4 py-4"
+              className="flex flex-col gap-4 overflow-y-auto overflow-x-hidden px-4 py-4 min-h-0 flex-1 w-full"
               aria-live="polite"
               aria-label="Agent progress"
             >

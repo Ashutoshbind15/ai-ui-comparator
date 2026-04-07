@@ -53,7 +53,7 @@ export function SessionCard({
 
   return (
     <div className="flex flex-col h-full min-h-[400px] rounded-xl border bg-card shadow-sm overflow-hidden ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
-      <div className="flex items-center justify-between px-4 py-2 bg-muted/30">
+      <div className="flex items-center justify-between px-4 py-2 bg-muted/30 shrink-0">
         <SessionCardMeta session={session} showBatchName={showBatchName} />
         <SessionCardActions
           session={session}

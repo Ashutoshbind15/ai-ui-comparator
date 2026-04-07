@@ -25,7 +25,7 @@ export function RunsSessionGrid({
 }: RunsSessionGridProps) {
   return (
     <div
-      className={`grid gap-4 h-full ${
+      className={`grid gap-4 min-h-full ${
         expandedSessionId ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2"
       } transition-all duration-300`}
     >
