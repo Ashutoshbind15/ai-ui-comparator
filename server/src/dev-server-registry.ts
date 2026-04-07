@@ -79,8 +79,8 @@ async function findFreePort(): Promise<number | null> {
   return null;
 }
 
-/** Best-effort kill of any process listening on `port`. */
-export function killProcessOnPort(port: number): Promise<boolean> {
+/** Best-effort termination of any process listening on `port`. */
+export function terminateProcessOnPort(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const fuser = spawn("fuser", ["-k", `${port}/tcp`], { stdio: "ignore" });
     fuser.on("close", () => resolve(true));
@@ -289,8 +289,8 @@ export async function startDevServer(
 /**
  * Stop the dev server for `sessionId`.
  *
- * Kills the process group, cleans up the registry entry, and best-effort
- * kills anything still bound to the port.  Safe to call even if no server
+ * Stops the process group, cleans up the registry entry, and best-effort
+ * terminates anything still bound to the port. Safe to call even if no server
  * is running (returns `true`).
  */
 export async function stopDevServer(sessionId: number): Promise<boolean> {
@@ -303,10 +303,10 @@ export async function stopDevServer(sessionId: number): Promise<boolean> {
     registry.delete(sessionId);
   }
 
-  // Kill the process group.
+  // Stop the process group.
   if (entry?.child?.pid) {
     console.log(
-      `[Session ${sessionId}] Killing tracked process group (PID: ${entry.child.pid})`,
+      `[Session ${sessionId}] Stopping tracked process group (PID: ${entry.child.pid})`,
     );
     try {
       process.kill(-entry.child.pid, "SIGTERM");
@@ -318,7 +318,7 @@ export async function stopDevServer(sessionId: number): Promise<boolean> {
       }
     }
 
-    // Brief grace period then force-kill.
+    // Brief grace period then force-terminate.
     await new Promise((r) => setTimeout(r, 500));
     try {
       process.kill(-entry.child.pid, "SIGKILL");
@@ -327,10 +327,10 @@ export async function stopDevServer(sessionId: number): Promise<boolean> {
     }
   }
 
-  // Belt-and-suspenders: kill anything still on the port.
+  // Belt-and-suspenders: terminate anything still on the port.
   if (port) {
-    console.log(`[Session ${sessionId}] Killing processes on port: ${port}`);
-    await killProcessOnPort(port);
+    console.log(`[Session ${sessionId}] Terminating processes on port: ${port}`);
+    await terminateProcessOnPort(port);
   }
 
   return true;

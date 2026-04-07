@@ -5,10 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import {
   useModels,
   useAddBatchSessions,
@@ -16,16 +18,19 @@ import {
 } from "@/hooks/queries";
 import { cn } from "@/lib/utils";
 
-export type AddModelsToBatchProps = {
+export type AddModelsToBatchDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   batchId: number;
   inBatchKeys: Set<string>;
 };
 
-export function AddModelsToBatch({
+export function AddModelsToBatchDialog({
+  open,
+  onOpenChange,
   batchId,
   inBatchKeys,
-}: AddModelsToBatchProps) {
-  const [open, setOpen] = useState(false);
+}: AddModelsToBatchDialogProps) {
   const [modelSearch, setModelSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [picked, setPicked] = useState<
@@ -39,6 +44,14 @@ export function AddModelsToBatch({
     const t = window.setTimeout(() => setDebouncedSearch(modelSearch), 200);
     return () => window.clearTimeout(t);
   }, [modelSearch]);
+
+  useEffect(() => {
+    if (!open) {
+      setPicked([]);
+      setModelSearch("");
+      setDebouncedSearch("");
+    }
+  }, [open]);
 
   const filteredModels = useMemo(() => {
     const models = modelsData?.models ?? [];
@@ -90,62 +103,47 @@ export function AddModelsToBatch({
       }
       setPicked([]);
       setModelSearch("");
+      onOpenChange(false);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to add models");
     }
   }
 
   return (
-    <Collapsible
-      open={open}
-      onOpenChange={setOpen}
-      className="rounded-lg border bg-card/50"
-    >
-      <CollapsibleTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="w-full justify-between px-4 py-3 h-auto rounded-b-none border-0 data-[state=open]:rounded-b-none"
-        >
-          <span className="flex items-center gap-2 text-sm font-medium">
-            <Plus className="w-4 h-4" />
-            Add models to this batch
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {open ? "Hide" : "Show"}
-          </span>
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="px-4 pb-4 pt-0 space-y-3 border-t">
-          <p className="text-xs text-muted-foreground pt-3">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Add models to batch</DialogTitle>
+          <DialogDescription>
             New sessions use the same starter template as the rest of this batch.
-          </p>
-          <div className="space-y-2">
-            <Label htmlFor="add-model-search" className="sr-only">
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <Label htmlFor="add-model-search-dlg" className="sr-only">
               Search models
             </Label>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-              <Input
-                id="add-model-search"
-                type="search"
-                value={modelSearch}
-                onChange={(e) => setModelSearch(e.target.value)}
-                placeholder="Search models..."
-                className="pl-9"
-                autoComplete="off"
-                spellCheck={false}
-                disabled={addSessions.isPending}
-              />
-            </div>
+            <Input
+              id="add-model-search-dlg"
+              type="search"
+              value={modelSearch}
+              onChange={(e) => setModelSearch(e.target.value)}
+              placeholder="Search models..."
+              className="pl-9"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={addSessions.isPending}
+            />
           </div>
+
           {(modelsData?.models ?? []).length === 0 ? (
             <p className="text-sm text-muted-foreground py-2">
               No models available
             </p>
           ) : (
-            <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto">
+            <div className="flex flex-wrap gap-2 max-h-56 overflow-y-auto">
               {filteredModels.map((model: ModelConfig) => {
                 const key = `${model.providerId}\0${model.id}`;
                 const inBatch = inBatchKeys.has(key);
@@ -187,7 +185,15 @@ export function AddModelsToBatch({
               })}
             </div>
           )}
-          <div className="flex justify-end gap-2">
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onOpenChange(false)}
+            >
+              Cancel
+            </Button>
             <Button
               size="sm"
               onClick={handleAdd}
@@ -202,7 +208,7 @@ export function AddModelsToBatch({
             </Button>
           </div>
         </div>
-      </CollapsibleContent>
-    </Collapsible>
+      </DialogContent>
+    </Dialog>
   );
 }

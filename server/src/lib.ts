@@ -2,7 +2,7 @@ import { createOpencodeClient } from "@opencode-ai/sdk";
 import { Agent } from "undici";
 
 // Create an Undici agent with no body/headers timeout so long-running SDK calls
-// (SSE streams, etc.) aren't killed by Node.js's default 5-minute bodyTimeout.
+// (SSE streams, etc.) aren't cut off by Node.js's default 5-minute bodyTimeout.
 const noTimeoutAgent = new Agent({
   bodyTimeout: 0,
   headersTimeout: 0,

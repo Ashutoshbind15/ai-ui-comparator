@@ -81,7 +81,7 @@ export function buildSessionRelativePath(parts: SessionPathParts): string {
   const batchSlug =
     parts.batchId != null
       ? slugifyBatchName(parts.batchName, parts.batchId)
-      : `orphan-${parts.sessionId}`;
+      : `unassigned-${parts.sessionId}`;
   const prov = sanitizePathSegment(parts.providerId);
   const mod = sanitizePathSegment(parts.modelId);
   const dirName = `${prov}-${mod}-${parts.sessionId}`;

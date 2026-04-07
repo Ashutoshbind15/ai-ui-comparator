@@ -4,7 +4,7 @@ import {
   PORT_RANGE_END,
   getSessionIdForPort,
   getDevServerStatus,
-  killProcessOnPort,
+  terminateProcessOnPort,
 } from "../dev-server-registry";
 import { getSession } from "../data/access";
 import net from "net";
@@ -24,7 +24,7 @@ type PortEntry =
       batchId: number | null;
       devServerStatus: string;
     }
-  | { port: number; status: "orphan" };
+  | { port: number; status: "untracked" };
 
 function isPortFreeOnOS(port: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -57,7 +57,7 @@ router.get("/devtools/ports", async (_req, res) => {
       }
 
       const free = await isPortFreeOnOS(port);
-      ports.push(free ? { port, status: "free" } : { port, status: "orphan" });
+      ports.push(free ? { port, status: "free" } : { port, status: "untracked" });
     }
 
     res.json({
@@ -74,14 +74,14 @@ router.get("/devtools/ports", async (_req, res) => {
   }
 });
 
-router.post("/devtools/ports/:port/kill", async (req, res) => {
+router.post("/devtools/ports/:port/terminate", async (req, res) => {
   const params = parseWithSchema(managedPortParamsSchema, req.params, res);
   if (!params) return;
   const port = params.port;
 
   try {
-    await killProcessOnPort(port);
-    res.json({ success: true, data: { port, status: "killed" } });
+    await terminateProcessOnPort(port);
+    res.json({ success: true, data: { port, status: "terminated" } });
   } catch (error) {
     const errorMessage =
       error instanceof Error ? error.message : "Unknown error";

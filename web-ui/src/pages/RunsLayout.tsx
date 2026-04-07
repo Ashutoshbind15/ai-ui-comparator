@@ -16,6 +16,7 @@ import {
   type DeleteConfirmState,
 } from "@/components/runs/RunsDeleteDialog";
 import { RunsHeader } from "@/components/runs/RunsHeader";
+import { PortStatusFloat } from "@/components/runs/PortStatus";
 
 export type RunsOutletContext = {
   requestDeleteSession: (session: Session) => void;
@@ -133,6 +134,7 @@ export default function RunsLayout() {
       <RunsHeader
         batches={batches}
         selectedBatchId={batchId}
+        selectedBatch={selectedBatch ?? undefined}
         runnableCount={runnableSessions.length}
         onRunBatch={handleRunBatch}
         runBatchPending={runBatch.isPending}
@@ -144,6 +146,8 @@ export default function RunsLayout() {
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
         <Outlet context={outletContext} />
       </div>
+
+      <PortStatusFloat />
 
       <RunsDeleteDialog
         open={deleteConfirm !== null}

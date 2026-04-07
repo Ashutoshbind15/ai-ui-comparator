@@ -590,7 +590,7 @@ export type PortEntry =
       batchId: number | null;
       devServerStatus: string;
     }
-  | { port: number; status: "orphan" };
+  | { port: number; status: "untracked" };
 
 export interface DevtoolsPorts {
   range: { start: number; end: number };
@@ -611,13 +611,13 @@ export const useDevtoolsPorts = () => {
   });
 };
 
-export const useKillPort = () => {
+export const useTerminatePort = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (port: number) => {
       const { data } = await axios.post(
-        `${API_BASE}/devtools/ports/${port}/kill`,
+        `${API_BASE}/devtools/ports/${port}/terminate`,
       );
       if (data.success) {
         return data.data;

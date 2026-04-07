@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   ExternalLink,
   Loader2,
-  Skull,
   Square,
   Eye,
   X,
@@ -14,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   useDevtoolsPorts,
-  useKillPort,
+  useTerminatePort,
   useStopDevServer,
   type PortEntry,
 } from "@/hooks/queries";
@@ -36,9 +35,9 @@ function PortCard({
   entry: PortEntry;
   onPreview: (port: number) => void;
 }) {
-  const killPort = useKillPort();
+  const terminatePort = useTerminatePort();
   const stopDev = useStopDevServer();
-  const [confirmKill, setConfirmKill] = useState(false);
+  const [confirmTerminate, setConfirmTerminate] = useState(false);
 
   if (entry.status === "free") {
     return (
@@ -53,7 +52,7 @@ function PortCard({
     );
   }
 
-  if (entry.status === "orphan") {
+  if (entry.status === "untracked") {
     return (
       <>
         <div className="rounded-lg border border-yellow-500/40 bg-yellow-500/5 p-3 space-y-2">
@@ -64,7 +63,7 @@ function PortCard({
               className="text-xs border-yellow-500/40 text-yellow-600 dark:text-yellow-400"
             >
               <AlertTriangle className="w-3 h-3 mr-1" />
-              Orphan
+              Untracked
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground">
@@ -100,53 +99,56 @@ function PortCard({
               variant="destructive"
               size="sm"
               className="h-7 text-xs gap-1"
-              onClick={() => setConfirmKill(true)}
-              disabled={killPort.isPending}
+              onClick={() => setConfirmTerminate(true)}
+              disabled={terminatePort.isPending}
             >
-              {killPort.isPending ? (
+              {terminatePort.isPending ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
               ) : (
-                <Skull className="w-3 h-3" />
+                <Square className="w-3 h-3" />
               )}
-              Kill
+              Terminate
             </Button>
           </div>
         </div>
 
-        <Dialog open={confirmKill} onOpenChange={setConfirmKill}>
+        <Dialog open={confirmTerminate} onOpenChange={setConfirmTerminate}>
           <DialogContent showCloseButton={false}>
             <DialogHeader>
-              <DialogTitle>Kill process on port {entry.port}?</DialogTitle>
+              <DialogTitle>Terminate process on port {entry.port}?</DialogTitle>
               <DialogDescription>
-                This will forcefully kill whatever is running on this port.
+                This will forcefully stop whatever is running on this port.
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setConfirmKill(false)}>
+              <Button
+                variant="outline"
+                onClick={() => setConfirmTerminate(false)}
+              >
                 Cancel
               </Button>
               <Button
                 variant="destructive"
                 onClick={() => {
-                  killPort.mutate(entry.port, {
+                  terminatePort.mutate(entry.port, {
                     onSuccess: () => {
-                      toast.success(`Killed process on port ${entry.port}`);
-                      setConfirmKill(false);
+                      toast.success(`Terminated process on port ${entry.port}`);
+                      setConfirmTerminate(false);
                     },
                     onError: (err) =>
                       toast.error(
-                        err instanceof Error ? err.message : "Kill failed",
+                        err instanceof Error ? err.message : "Termination failed",
                       ),
                   });
                 }}
-                disabled={killPort.isPending}
+                disabled={terminatePort.isPending}
               >
-                {killPort.isPending ? (
+                {terminatePort.isPending ? (
                   <Loader2 className="w-3 h-3 animate-spin mr-2" />
                 ) : (
-                  <Skull className="w-3 h-3 mr-2" />
+                  <Square className="w-3 h-3 mr-2" />
                 )}
-                Kill
+                Terminate
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -236,7 +238,7 @@ export default function Devtools() {
   const ports = data?.ports ?? [];
   const freeCount = ports.filter((p) => p.status === "free").length;
   const sessionCount = ports.filter((p) => p.status === "session").length;
-  const orphanCount = ports.filter((p) => p.status === "orphan").length;
+  const untrackedCount = ports.filter((p) => p.status === "untracked").length;
 
   return (
     <div className="h-[calc(100vh-3.5rem)] flex flex-col overflow-hidden">
@@ -253,10 +255,10 @@ export default function Devtools() {
                 {sessionCount}{" "}
                 <span className="text-xs opacity-70">active</span>
               </span>
-              {orphanCount > 0 && (
+              {untrackedCount > 0 && (
                 <span className="text-yellow-600 dark:text-yellow-400">
-                  {orphanCount}{" "}
-                  <span className="text-xs opacity-70">orphan</span>
+                  {untrackedCount}{" "}
+                  <span className="text-xs opacity-70">untracked</span>
                 </span>
               )}
             </div>
@@ -279,9 +281,10 @@ export default function Devtools() {
             Port-to-session mapping is held in server memory. After a server
             restart, previously running dev servers will appear as{" "}
             <span className="font-medium text-yellow-600 dark:text-yellow-400">
-              orphans
+              untracked
             </span>{" "}
-            — you can preview them, kill them, or just restart the dev server
+            - you can preview them, terminate them, or just restart the dev
+            server
             from the Runs page.
           </AlertDescription>
         </Alert>

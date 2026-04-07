@@ -7,6 +7,7 @@
   "license": "ISC",
   "packageManager": "pnpm@10.23.0",
   "devDependencies": {
+    "concurrently": "9.2.1",
     "prettier": "3.8.1",
     "typescript": "5.9.3"
   },
@@ -16,6 +17,7 @@
     "dev:opencode-server": "pnpm --filter server opencode-server",
     "dev:server": "pnpm --filter server dev",
     "dev:client": "pnpm --filter web-ui dev",
+    "dev:all": "concurrently -n opencode,api,ui -c cyan,magenta,green \"pnpm run dev:opencode-server\" \"pnpm run dev:server\" \"pnpm run dev:client\"",
     "dev:testutil": "pnpm --filter server testutil",
     "db:push": "pnpm --filter server db:push",
     "db:studio": "pnpm --filter server db:studio",
