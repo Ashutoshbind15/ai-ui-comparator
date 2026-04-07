@@ -1,6 +1,11 @@
 import { Router } from "express";
-import { PORT_RANGE_START, PORT_RANGE_END, getSessionIdForPort } from "../ports";
-import { killProcessOnPort, getDevServerStatus } from "../utils";
+import {
+  PORT_RANGE_START,
+  PORT_RANGE_END,
+  getSessionIdForPort,
+  getDevServerStatus,
+  killProcessOnPort,
+} from "../dev-server-registry";
 import { getSession } from "../data/access";
 import net from "net";
 import { parseWithSchema } from "../validation/http";

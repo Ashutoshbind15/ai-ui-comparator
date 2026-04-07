@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { getProviders } from "../utils";
 import { opencodeClient } from "../lib";
-import { getPortStatus } from "../ports";
+import { getPortSnapshot } from "../dev-server-registry";
 import { listStarterTemplates, toPublicStarterTemplate } from "../starters";
 
 const router: Router = Router();
@@ -41,7 +41,7 @@ router.get("/modelconfigs", async (req, res) => {
 
 router.get("/ports/available", async (req, res) => {
   try {
-    const status = await getPortStatus();
+    const status = await getPortSnapshot();
     res.json({ success: true, data: status });
   } catch (error) {
     const errorMessage =

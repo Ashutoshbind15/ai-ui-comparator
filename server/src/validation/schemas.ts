@@ -1,9 +1,6 @@
 import { z } from "zod";
-import {
-  starterTemplates,
-  type StarterTemplateId,
-} from "../starters";
-import { PORT_RANGE_END, PORT_RANGE_START } from "../ports";
+import { starterTemplates, type StarterTemplateId } from "../starters";
+import { PORT_RANGE_END, PORT_RANGE_START } from "../dev-server-registry";
 
 const starterKeys = Object.keys(starterTemplates) as StarterTemplateId[];
 
@@ -72,11 +69,5 @@ export const managedPortParamsSchema = z.object({
     .string()
     .regex(/^\d+$/)
     .transform((s) => Number.parseInt(s, 10))
-    .pipe(
-      z
-        .number()
-        .int()
-        .min(PORT_RANGE_START)
-        .max(PORT_RANGE_END),
-    ),
+    .pipe(z.number().int().min(PORT_RANGE_START).max(PORT_RANGE_END)),
 });

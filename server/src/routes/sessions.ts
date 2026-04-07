@@ -3,16 +3,9 @@ import {
   configureSubDirectory,
   createOpencodeSession,
   promptAsync,
-  startDevServer,
-  stopDevServer,
-  getDevServerStatus,
-  getRunningDevServerSessionIds,
 } from "../utils";
 import { opencodeClient } from "../lib";
-import {
-  type StarterTemplateId,
-  parseStarterTemplateId,
-} from "../starters";
+import { type StarterTemplateId, parseStarterTemplateId } from "../starters";
 import {
   updateSessionStatus,
   setOpencodeSessionId,
@@ -21,7 +14,13 @@ import {
   deleteSessionAfterCleanup,
   tryClaimSessionForRun,
 } from "../data/access";
-import { findAndReservePort, releasePort, getSessionPort } from "../ports";
+import {
+  startDevServer,
+  stopDevServer,
+  getDevServerStatus,
+  getSessionPort,
+  getActiveSessionIds,
+} from "../dev-server-registry";
 import { sessionEventManager } from "../events";
 import { getLatestAssistantMessageError } from "../opencode-errors";
 import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
@@ -46,8 +45,8 @@ function withDevServerState<T extends { id: number }>(
 }
 
 /**
- * Runs the full lifecycle for a single agent session with dev server.
- * Port allocation is deferred until the dev server actually needs to start.
+ * Runs the full lifecycle for a single agent session, then starts the dev
+ * server.  Port allocation + spawn are handled atomically by the registry.
  */
 async function runAgentSessionWithDevServer(
   sessionId: number,
@@ -117,21 +116,14 @@ async function runAgentSessionWithDevServer(
 
     await updateSessionStatus(sessionId, "completed");
 
-    const port = await findAndReservePort(sessionId);
-    if (!port) {
-      console.error(
-        `No available port for session ${sessionId} — skipping dev server`,
-      );
-      return;
-    }
-
-    const devServerResult = await startDevServer(sessionId, codePath, port);
-    if (!devServerResult.success) {
+    // Port allocation + spawn are a single atomic operation inside the
+    // registry -- no separate findAndReservePort / releasePort needed.
+    const devResult = await startDevServer(sessionId, codePath);
+    if (!devResult.success) {
       console.error(
         `Failed to start dev server for session ${sessionId}:`,
-        devServerResult.error,
+        devResult.error,
       );
-      releasePort(sessionId);
     }
   } catch (error) {
     const errorMessage =
@@ -139,7 +131,6 @@ async function runAgentSessionWithDevServer(
     console.error(`Session ${sessionId} failed:`, errorMessage);
 
     await updateSessionStatus(sessionId, "failed", errorMessage);
-    releasePort(sessionId);
   }
 }
 
@@ -165,10 +156,7 @@ export async function triggerSessionRun(
     return { ok: false, error: errorMessage, statusCode: 400 };
   }
 
-  if (
-    session.status !== "uninitialized" &&
-    session.status !== "setup_failed"
-  ) {
+  if (session.status !== "uninitialized" && session.status !== "setup_failed") {
     return {
       ok: false,
       error: "Session is not in a runnable state",
@@ -229,7 +217,7 @@ export async function triggerSessionRun(
 // Running sessions — sourced from in-memory state, enriched from DB
 router.get("/sessions/running", async (req, res) => {
   try {
-    const runningIds = getRunningDevServerSessionIds();
+    const runningIds = getActiveSessionIds();
     const rows = await getSessionsByIds(runningIds);
     res.json({
       success: true,
@@ -349,26 +337,8 @@ router.post("/sessions/:id/start-dev", async (req, res) => {
         .json({ success: false, error: "Session not found" });
     }
 
-    const devStatus = getDevServerStatus(sessionId);
-    if (devStatus === "running" || devStatus === "starting") {
-      return res.json({
-        success: true,
-        data: {
-          sessionId,
-          port: getSessionPort(sessionId),
-          status: devStatus,
-        },
-      });
-    }
-
-    const port = await findAndReservePort(sessionId);
-    if (!port) {
-      return res.status(503).json({
-        success: false,
-        error: "No available ports",
-      });
-    }
-
+    // The registry's startDevServer is idempotent -- if already running it
+    // returns the current port without re-spawning.
     const codePath = resolveSessionAbsolutePath({
       sessionId: session.id,
       batchId: session.batchId,
@@ -377,9 +347,8 @@ router.post("/sessions/:id/start-dev", async (req, res) => {
       modelId: session.modelId,
     });
 
-    const result = await startDevServer(sessionId, codePath, port);
+    const result = await startDevServer(sessionId, codePath);
     if (!result.success) {
-      releasePort(sessionId);
       return res.status(500).json({
         success: false,
         error: result.error || "Failed to start dev server",
@@ -390,7 +359,7 @@ router.post("/sessions/:id/start-dev", async (req, res) => {
       success: true,
       data: {
         sessionId,
-        port,
+        port: result.port,
         status: "running",
       },
     });

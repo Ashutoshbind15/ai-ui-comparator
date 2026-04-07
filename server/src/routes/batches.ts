@@ -9,14 +9,10 @@ import {
   deleteSessionRowOnly,
   deleteBatchRowOnly,
 } from "../data/access";
-import {
-  prepareSessionDeletion,
-  removeBatchDirectoryIfExists,
-  getDevServerStatus,
-} from "../utils";
+import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
 import { type StarterTemplateId, parseStarterTemplateId } from "../starters";
 import { triggerSessionRun } from "./sessions";
-import { getSessionPort } from "../ports";
+import { getSessionPort, getDevServerStatus } from "../dev-server-registry";
 import { parseWithSchema } from "../validation/http";
 import {
   addBatchSessionsBodySchema,
@@ -31,8 +27,11 @@ router.post("/batches", async (req, res) => {
   const body = parseWithSchema(createBatchBodySchema, req.body, res);
   if (!body) return;
 
-  const { modelConfigs, promptId: parsedPromptId, starterTemplate: starterTemplateId } =
-    body;
+  const {
+    modelConfigs,
+    promptId: parsedPromptId,
+    starterTemplate: starterTemplateId,
+  } = body;
 
   try {
     const batch = await createBatch(
