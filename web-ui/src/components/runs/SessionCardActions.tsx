@@ -3,11 +3,19 @@ import {
   Loader2,
   Maximize2,
   Minimize2,
+  MoreVertical,
   Play,
   Square,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import type { Session } from "@/hooks/queries";
 
 export type SessionCardActionsProps = {
@@ -49,7 +57,7 @@ export function SessionCardActions({
     session.status === "uninitialized" || session.status === "setup_failed";
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-1.5 bg-muted/50 rounded-md p-1">
       {canRun && (
         <Button
           variant="default"
@@ -101,52 +109,57 @@ export function SessionCardActions({
         </Button>
       )}
 
-      {session.port && isDevRunning && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="h-7 w-7"
-          title="Open in new tab"
-          asChild
-        >
-          <a
-            href={`http://localhost:${session.port}`}
-            target="_blank"
-            rel="noopener noreferrer"
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" className="h-7 w-7">
+            <MoreVertical className="w-4 h-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          {session.port && isDevRunning && (
+            <DropdownMenuItem asChild>
+              <a
+                href={`http://localhost:${session.port}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center cursor-pointer"
+              >
+                <ExternalLink className="w-4 h-4 mr-2" />
+                Open in new tab
+              </a>
+            </DropdownMenuItem>
+          )}
+
+          <DropdownMenuItem onClick={onExpand} className="cursor-pointer">
+            {expanded ? (
+              <>
+                <Minimize2 className="w-4 h-4 mr-2" />
+                Minimize
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-4 h-4 mr-2" />
+                Maximize
+              </>
+            )}
+          </DropdownMenuItem>
+
+          <DropdownMenuSeparator />
+
+          <DropdownMenuItem
+            onClick={() => onRequestDeleteSession(session)}
+            disabled={isDeletePending}
+            className="text-destructive focus:text-destructive cursor-pointer"
           >
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
-        </Button>
-      )}
-
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="h-7 w-7"
-        onClick={onExpand}
-        title={expanded ? "Minimize" : "Maximize"}
-      >
-        {expanded ? (
-          <Minimize2 className="w-3.5 h-3.5" />
-        ) : (
-          <Maximize2 className="w-3.5 h-3.5" />
-        )}
-      </Button>
-
-      <Button
-        variant="destructive"
-        size="icon-sm"
-        className="h-7 w-7"
-        title="Delete session"
-        onClick={() => onRequestDeleteSession(session)}
-        disabled={isDeletePending}
-      >
-        {isDeletePending ? (
-          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-        ) : (
-          <Trash2 className="w-3.5 h-3.5" />
-        )}
-      </Button>
+            {isDeletePending ? (
+              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+            ) : (
+              <Trash2 className="w-4 h-4 mr-2" />
+            )}
+            Delete session
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }

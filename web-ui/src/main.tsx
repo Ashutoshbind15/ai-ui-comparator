@@ -31,7 +31,9 @@ createRoot(document.getElementById("root")!).render(
           </Route>
         </Routes>
         <Toaster />
-        <ReactQueryDevtools />
+        {import.meta.env.VITE_IS_TOOLS_VISIBLE === "true" && (
+          <ReactQueryDevtools position="bottom" buttonPosition="bottom-left" />
+        )}
       </QueryClientProvider>
     </ThemeProvider>
   </BrowserRouter>,

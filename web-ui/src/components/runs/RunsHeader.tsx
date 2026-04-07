@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Info, Loader2, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Info, Loader2, Play, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { Batch, BatchWithoutSessions } from "@/hooks/queries";
@@ -20,7 +20,6 @@ export type RunsHeaderProps = {
   runBatchPending: boolean;
   onDeleteBatch: () => void;
   deleteBatchPending: boolean;
-  onRefreshBatches: () => void;
 };
 
 export function RunsHeader({
@@ -32,7 +31,6 @@ export function RunsHeader({
   onDeleteBatch,
   deleteBatchPending,
   runBatchPending,
-  onRefreshBatches,
 }: RunsHeaderProps) {
   const [addModelsOpen, setAddModelsOpen] = useState(false);
 
@@ -54,7 +52,7 @@ export function RunsHeader({
 
   return (
     <>
-      <div className="flex items-center justify-between px-4 py-2 border-b bg-background/80 backdrop-blur-lg z-10 gap-2">
+      <div className="flex items-center justify-between px-4 py-2 bg-background/80 backdrop-blur-lg z-10 gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {batches && batches.length > 0 && (
             <BatchSelector
@@ -155,15 +153,6 @@ export function RunsHeader({
               <span className="hidden sm:inline">Delete</span>
             </Button>
           )}
-
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8"
-            onClick={() => onRefreshBatches()}
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </Button>
         </div>
       </div>
 
