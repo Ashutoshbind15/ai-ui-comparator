@@ -5,7 +5,7 @@ import { motion } from "motion/react";
 
 function App() {
   return (
-    <div className="flex flex-col min-h-[calc(100vh-3.5rem)]">
+    <div className="flex flex-col min-h-[calc(100vh-57px)]">
       <section className="flex-1 flex flex-col items-center justify-center">
         <div className="px-6 max-w-2xl text-center space-y-8">
           <motion.div

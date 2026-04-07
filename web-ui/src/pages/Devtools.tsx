@@ -241,7 +241,7 @@ export default function Devtools() {
   const untrackedCount = ports.filter((p) => p.status === "untracked").length;
 
   return (
-    <div className="h-[calc(100vh-3.5rem)] flex flex-col overflow-hidden">
+    <div className="h-[calc(100vh-57px)] flex flex-col overflow-hidden">
       <div className="flex items-center justify-between px-6 py-3 border-b bg-background/80 backdrop-blur-lg z-10">
         <div className="flex items-center gap-4">
           <h1 className="text-lg font-semibold">Dev Server Ports</h1>

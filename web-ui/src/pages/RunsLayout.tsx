@@ -130,7 +130,7 @@ export default function RunsLayout() {
   };
 
   return (
-    <div className="h-[calc(100vh-3.5rem)] flex flex-col overflow-hidden">
+    <div className="h-[calc(100vh-57px)] flex flex-col overflow-hidden">
       <RunsHeader
         batches={batches}
         selectedBatchId={batchId}
