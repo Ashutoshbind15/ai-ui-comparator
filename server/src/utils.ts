@@ -170,7 +170,13 @@ export const configureSubDirectory = async (
     "git",
     ["commit", "-m", "initial", "--allow-empty"],
     projectDir,
-    { ...process.env, GIT_AUTHOR_NAME: "init", GIT_AUTHOR_EMAIL: "init@init", GIT_COMMITTER_NAME: "init", GIT_COMMITTER_EMAIL: "init@init" },
+    {
+      ...process.env,
+      GIT_AUTHOR_NAME: "init",
+      GIT_AUTHOR_EMAIL: "init@init",
+      GIT_COMMITTER_NAME: "init",
+      GIT_COMMITTER_EMAIL: "init@init",
+    },
   );
 
   for (const relativePath of starter.setup.cleanupPaths ?? []) {
@@ -190,77 +196,135 @@ export const configureSubDirectory = async (
 
 // ==================== DEV SERVER MANAGEMENT ====================
 
+/** Patterns in Vite stderr that indicate an unrecoverable startup failure. */
+const FATAL_STDERR_PATTERNS = [
+  /port\s.+\sis already in use/i,
+  /EADDRINUSE/,
+  /EACCES/,
+  /Cannot find module/,
+];
+
 export const startDevServer = async (
   sessionId: number,
   directory: string,
   port: number,
 ): Promise<{ success: boolean; error?: string }> => {
-  if (devServers.has(sessionId)) {
-    return { success: true };
+  // Check liveness of any existing entry before short-circuiting.
+  const existing = devServers.get(sessionId);
+  if (existing) {
+    const isAlive =
+      existing.process?.pid != null && existing.process.exitCode === null;
+    if (isAlive) {
+      return { success: true };
+    }
+    // Stale entry — clean it up and proceed with a fresh start.
+    devServers.delete(sessionId);
   }
 
   assertInsideWorkspaceRoot(directory);
 
   if (!fs.existsSync(directory)) {
-    devServers.set(sessionId, { process: null!, status: "error" });
     return { success: false, error: `Directory not found: ${directory}` };
   }
 
   return new Promise((resolve) => {
     try {
-      const child = spawn("pnpm", ["dev", "--port", port.toString()], {
-        cwd: directory,
-        stdio: ["ignore", "pipe", "pipe"],
-        detached: true,
-      });
+      const child = spawn(
+        "pnpm",
+        ["dev", "--port", port.toString(), "--strictPort"],
+        {
+          cwd: directory,
+          stdio: ["ignore", "pipe", "pipe"],
+          detached: true,
+        },
+      );
 
       devServers.set(sessionId, { process: child, status: "starting" });
 
       let resolved = false;
 
+      const succeed = () => {
+        if (resolved) return;
+        resolved = true;
+        const entry = devServers.get(sessionId);
+        if (entry) entry.status = "running";
+        resolve({ success: true });
+      };
+
+      const fail = (reason: string) => {
+        if (resolved) return;
+        resolved = true;
+        devServers.delete(sessionId);
+        releasePort(sessionId);
+        resolve({ success: false, error: reason });
+      };
+
       child.stdout?.on("data", (data) => {
         const output = data.toString();
         console.log(`[Session ${sessionId}] stdout:`, output);
 
-        if (
-          !resolved &&
-          (output.includes("Local:") || output.includes("localhost"))
-        ) {
-          resolved = true;
-          const entry = devServers.get(sessionId);
-          if (entry) entry.status = "running";
-          resolve({ success: true });
+        // Parse the actual port from Vite's "Local: http://localhost:PORT/"
+        // output and verify it matches the allocated port. This catches
+        // mismatches even if --strictPort is somehow bypassed.
+        const localMatch = output.match(/Local:\s+https?:\/\/[^:]+:(\d+)/);
+        if (localMatch) {
+          const actualPort = Number(localMatch[1]);
+          if (actualPort === port) {
+            succeed();
+          } else {
+            fail(
+              `Port mismatch: allocated ${port} but Vite bound to ${actualPort}`,
+            );
+          }
         }
       });
 
+      // Detect fatal Vite errors on stderr instead of silently logging.
       child.stderr?.on("data", (data) => {
-        console.error(`[Session ${sessionId}] stderr:`, data.toString());
+        const output = data.toString();
+        console.error(`[Session ${sessionId}] stderr:`, output);
+
+        if (FATAL_STDERR_PATTERNS.some((re) => re.test(output))) {
+          fail(`Dev server fatal error: ${output.trim()}`);
+        }
       });
 
       child.on("error", (error) => {
         console.error(`[Session ${sessionId}] Process error:`, error);
-        devServers.delete(sessionId);
-        releasePort(sessionId);
-        if (!resolved) {
-          resolved = true;
-          resolve({ success: false, error: error.message });
-        }
+        fail(error.message);
       });
 
+      // If the process exits before we've resolved, that is always
+      // a failure — report it immediately instead of leaving the promise
+      // dangling for the timeout.  If it exits after a successful start
+      // (runtime crash), clean up the stale in-memory state.
       child.on("close", (code) => {
         console.log(`[Session ${sessionId}] Process exited with code ${code}`);
-        devServers.delete(sessionId);
-        releasePort(sessionId);
+        if (!resolved) {
+          fail(`Process exited with code ${code} before confirming startup`);
+        } else {
+          // Process died after a successful startup — clean up stale state
+          // so the port can be recycled and the frontend sees "stopped".
+          devServers.delete(sessionId);
+          releasePort(sessionId);
+        }
       });
 
+      // Timeout is a fallback for slow starts. Only treat it as success when
+      // the child process is genuinely still alive.
       setTimeout(() => {
-        if (!resolved) {
-          resolved = true;
-          const entry = devServers.get(sessionId);
-          if (entry) entry.status = "running";
-          resolve({ success: true });
+        if (resolved) return;
+
+        const entry = devServers.get(sessionId);
+        const isAlive =
+          entry?.process?.pid != null && entry.process.exitCode === null;
+
+        if (isAlive) {
+          succeed();
+        } else {
+          fail("Dev server did not confirm startup within 10 seconds");
         }
-      }, 10000);
+      }, 10_000);
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : "Unknown error";

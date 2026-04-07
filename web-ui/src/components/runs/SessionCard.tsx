@@ -73,6 +73,7 @@ export function SessionCard({
       <div className="relative min-h-0 flex-1 bg-background group">
         {isDevRunning && session.port ? (
           <iframe
+            key={`${session.id}-${session.port}`}
             src={`http://localhost:${session.port}`}
             className="w-full h-full border-0"
             title={`${session.providerId}/${session.modelId} Preview`}
