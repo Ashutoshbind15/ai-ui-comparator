@@ -20,10 +20,10 @@ export interface Session {
   id: number;
   batchId: number | null;
   batchName?: string | null;
-  /** Present when session is loaded with batch + prompt join (e.g. GET /sessions/:id). */
-  promptId?: number | null;
-  promptTitle?: string | null;
-  promptText?: string | null;
+  agentInputSetId: number;
+  promptId: number;
+  promptTitle: string;
+  promptText: string;
   opencodeSessionId: string | null;
   modelId: string;
   providerId: string;
@@ -37,9 +37,6 @@ export interface Session {
 export interface BatchWithoutSessions {
   id: number;
   name: string | null;
-  promptId: number;
-  promptTitle: string;
-  promptText: string;
   createdAt: string;
   sessionCount?: number;
 }
@@ -47,9 +44,6 @@ export interface BatchWithoutSessions {
 export interface Batch {
   id: number;
   name: string | null;
-  promptId: number;
-  promptTitle: string;
-  promptText: string;
   createdAt: string;
   sessions: Session[];
 }
@@ -70,7 +64,7 @@ export interface StarterTemplate {
 
 // ==================== PROMPTS ====================
 
-/** Library entry: `id` is the canonical prompt id (for batches); `libraryId` for remove-from-library. */
+/** Library entry: `id` is the canonical prompt id; `libraryId` removes it from the library view only. */
 export interface Prompt {
   libraryId: number;
   id: number;
@@ -287,29 +281,29 @@ export type CreateBatchResponse = {
   sessions: {
     id: number;
     modelConfig: { providerId: string; id: string };
+    agentInputSetId: number;
+    promptId: number;
+    promptTitle: string;
+    promptText: string;
     starterTemplate: string;
     status: string;
     devServerStatus: string;
   }[];
 };
 
+export type SessionDefinitionPayload = {
+  modelConfig: { providerId: string; id: string };
+  promptId: number;
+  starterTemplate: string;
+};
+
 export const useCreateBatch = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({
-      modelConfigs,
-      promptId,
-      starterTemplate,
-    }: {
-      modelConfigs: { providerId: string; id: string }[];
-      promptId: number;
-      starterTemplate: string;
-    }) => {
+    mutationFn: async ({ sessions }: { sessions: SessionDefinitionPayload[] }) => {
       const { data } = await axios.post(`${API_BASE}/batches`, {
-        modelConfigs,
-        promptId,
-        starterTemplate,
+        sessions,
       });
       if (data.success) {
         return data.data as CreateBatchResponse;
@@ -327,11 +321,20 @@ export type AddBatchSessionsResponse = {
   added: {
     id: number;
     modelConfig: { providerId: string; id: string };
+    agentInputSetId: number;
+    promptId: number;
+    promptTitle: string;
+    promptText: string;
     starterTemplate: string;
     status: string;
     devServerStatus: string;
   }[];
-  skippedDuplicates: { providerId: string; id: string }[];
+  skippedDuplicates: {
+    providerId: string;
+    id: string;
+    promptId: number;
+    starterTemplate: string;
+  }[];
 };
 
 export const useAddBatchSessions = () => {
@@ -340,14 +343,14 @@ export const useAddBatchSessions = () => {
   return useMutation({
     mutationFn: async ({
       batchId,
-      modelConfigs,
+      sessions,
     }: {
       batchId: number;
-      modelConfigs: { providerId: string; id: string }[];
+      sessions: SessionDefinitionPayload[];
     }) => {
       const { data } = await axios.post(
         `${API_BASE}/batches/${batchId}/sessions`,
-        { modelConfigs },
+        { sessions },
       );
       if (data.success) {
         return data.data as AddBatchSessionsResponse;

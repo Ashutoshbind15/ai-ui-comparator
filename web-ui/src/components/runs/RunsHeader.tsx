@@ -34,21 +34,56 @@ export function RunsHeader({
 }: RunsHeaderProps) {
   const [addModelsOpen, setAddModelsOpen] = useState(false);
 
-  const inBatchKeys = useMemo(
-    () =>
-      new Set(
-        (selectedBatch?.sessions ?? []).map(
-          (s) => `${s.providerId}\0${s.modelId}`,
-        ),
-      ),
-    [selectedBatch?.sessions],
-  );
+  const sessionInputs = useMemo(() => {
+    const byKey = new Map<
+      string,
+      {
+        promptId: number;
+        promptTitle: string;
+        promptText: string;
+        starterTemplate: string;
+        sessionCount: number;
+      }
+    >();
 
-  const starterTemplate = selectedBatch?.sessions?.[0]?.starterTemplate;
-  const hasPromptInfo =
-    selectedBatch &&
-    (selectedBatch.promptTitle.trim() !== "" ||
-      selectedBatch.promptText.trim() !== "");
+    for (const session of selectedBatch?.sessions ?? []) {
+      const key = `${session.promptId}\0${session.starterTemplate}`;
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.sessionCount += 1;
+        continue;
+      }
+
+      byKey.set(key, {
+        promptId: session.promptId,
+        promptTitle: session.promptTitle,
+        promptText: session.promptText,
+        starterTemplate: session.starterTemplate,
+        sessionCount: 1,
+      });
+    }
+
+    return [...byKey.values()];
+  }, [selectedBatch?.sessions]);
+
+  const hasPromptInfo = sessionInputs.length > 0;
+  const singleInput = sessionInputs.length === 1 ? sessionInputs[0] : null;
+  const modelCount = useMemo(() => {
+    const keys = new Set(
+      (selectedBatch?.sessions ?? []).map(
+        (session) => `${session.providerId}\0${session.modelId}`,
+      ),
+    );
+    return keys.size;
+  }, [selectedBatch?.sessions]);
+  const comparisonLabel =
+    modelCount > 1 && sessionInputs.length === 1
+      ? "Model vs model"
+      : modelCount === 1 && sessionInputs.length > 1
+        ? "Input vs input"
+        : modelCount > 1 && sessionInputs.length > 1
+          ? "Mixed batch"
+          : null;
 
   return (
     <>
@@ -71,40 +106,76 @@ export function RunsHeader({
                 >
                   <Info className="w-3.5 h-3.5 shrink-0" />
                   <span className="max-w-[180px] truncate text-xs">
-                    {selectedBatch.promptTitle || "Prompt details"}
+                    {singleInput
+                      ? singleInput.promptTitle || "Prompt details"
+                      : `${sessionInputs.length} session inputs`}
                   </span>
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-96">
-                <div className="space-y-3">
-                  <div>
-                    <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
-                      Prompt
-                    </p>
-                    {selectedBatch.promptTitle && (
-                      <p className="font-semibold text-sm mt-1">
-                        {selectedBatch.promptTitle}
+                {singleInput ? (
+                  <div className="space-y-3">
+                    <div>
+                      <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+                        Prompt
                       </p>
+                      {singleInput.promptTitle && (
+                        <p className="font-semibold text-sm mt-1">
+                          {singleInput.promptTitle}
+                        </p>
+                      )}
+                    </div>
+                    {singleInput.promptText && (
+                      <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-foreground/80 max-h-48 overflow-y-auto">
+                        {singleInput.promptText}
+                      </pre>
                     )}
-                  </div>
-                  {selectedBatch.promptText && (
-                    <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-foreground/80 max-h-48 overflow-y-auto">
-                      {selectedBatch.promptText}
-                    </pre>
-                  )}
-                  {starterTemplate && (
                     <div className="flex items-center gap-2 pt-2 border-t">
                       <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
                         Template
                       </span>
                       <Badge variant="secondary" className="text-xs font-mono">
-                        {starterTemplate}
+                        {singleInput.starterTemplate}
                       </Badge>
                     </div>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-sm text-muted-foreground">
+                      This batch contains {sessionInputs.length} distinct
+                      prompt/template combinations.
+                    </p>
+                    <div className="space-y-2 max-h-64 overflow-y-auto">
+                      {sessionInputs.map((input) => (
+                        <div
+                          key={`${input.promptId}-${input.starterTemplate}`}
+                          className="rounded-md border p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <p className="text-sm font-medium truncate">
+                              {input.promptTitle || "Untitled prompt"}
+                            </p>
+                            <Badge variant="outline" className="shrink-0">
+                              {input.sessionCount} session
+                              {input.sessionCount === 1 ? "" : "s"}
+                            </Badge>
+                          </div>
+                          <p className="text-xs text-muted-foreground font-mono">
+                            {input.starterTemplate}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </PopoverContent>
             </Popover>
+          )}
+
+          {comparisonLabel && (
+            <Badge variant="outline" className="text-[10px] uppercase tracking-wide">
+              {comparisonLabel}
+            </Badge>
           )}
         </div>
 
@@ -161,7 +232,7 @@ export function RunsHeader({
           open={addModelsOpen}
           onOpenChange={setAddModelsOpen}
           batchId={selectedBatchId}
-          inBatchKeys={inBatchKeys}
+          existingSessions={selectedBatch?.sessions ?? []}
         />
       )}
     </>

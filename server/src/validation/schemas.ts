@@ -28,7 +28,7 @@ export const modelConfigSchema = z.object({
   id: z.string().trim().min(1),
 });
 
-const promptIdSchema = z.union([
+const positiveIntValueSchema = z.union([
   z.number().int().positive(),
   z
     .string()
@@ -37,14 +37,20 @@ const promptIdSchema = z.union([
     .pipe(z.number().int().positive()),
 ]);
 
-export const createBatchBodySchema = z.object({
-  modelConfigs: z.array(modelConfigSchema).min(1),
+const promptIdSchema = positiveIntValueSchema;
+
+export const sessionDefinitionSchema = z.object({
+  modelConfig: modelConfigSchema,
   promptId: promptIdSchema,
   starterTemplate: starterTemplateIdSchema,
 });
 
+export const createBatchBodySchema = z.object({
+  sessions: z.array(sessionDefinitionSchema).min(1),
+});
+
 export const addBatchSessionsBodySchema = z.object({
-  modelConfigs: z.array(modelConfigSchema).min(1),
+  sessions: z.array(sessionDefinitionSchema).min(1),
 });
 
 export const sessionRunBodySchema = z.object({

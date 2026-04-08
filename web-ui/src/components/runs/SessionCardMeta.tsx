@@ -38,6 +38,18 @@ export function SessionCardMeta({ session, showBatchName }: SessionCardMetaProps
         </PopoverTrigger>
         <PopoverContent className="w-auto p-3 flex flex-col gap-3" align="start">
           <div className="flex items-center justify-between gap-6">
+            <span className="text-sm text-muted-foreground">Prompt</span>
+            <Badge variant="outline" className="max-w-[220px] truncate">
+              {session.promptTitle || "Untitled prompt"}
+            </Badge>
+          </div>
+          <div className="flex items-center justify-between gap-6">
+            <span className="text-sm text-muted-foreground">Template</span>
+            <Badge variant="outline" className="max-w-[220px] truncate">
+              {session.starterTemplate}
+            </Badge>
+          </div>
+          <div className="flex items-center justify-between gap-6">
             <span className="text-sm text-muted-foreground">Session Status</span>
             <SessionStatusBadge status={session.status} />
           </div>
@@ -53,6 +65,14 @@ export function SessionCardMeta({ session, showBatchName }: SessionCardMetaProps
               </Badge>
             </div>
           )}
+          <div className="border-t pt-3">
+            <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-2">
+              Prompt Text
+            </p>
+            <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-foreground/80">
+              {session.promptText}
+            </pre>
+          </div>
         </PopoverContent>
       </Popover>
     </div>

@@ -1,10 +1,4 @@
-import {
-  integer,
-  pgEnum,
-  pgTable,
-  text,
-  timestamp,
-} from "drizzle-orm/pg-core";
+import { integer, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
 // ==================== PROMPTS ====================
 
@@ -41,18 +35,14 @@ export const sessionStatusEnum = pgEnum("session_status", [
 export const batches = pgTable("batches", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
   name: text(),
-  promptId: integer()
-    .notNull()
-    .references(() => prompts.id),
   createdAt: timestamp().notNull().defaultNow(),
 });
 
-export const sessions = pgTable("sessions", {
+export const agentInputSets = pgTable("agent_input_sets", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
-  batchId: integer().references(() => batches.id),
-  opencodeSessionId: text(),
-  modelId: text().notNull(),
-  providerId: text().notNull(),
+  promptId: integer()
+    .notNull()
+    .references(() => prompts.id),
   starterTemplate: text("starter_template", {
     enum: [
       "react-ts-vite-tailwind-v4",
@@ -61,6 +51,19 @@ export const sessions = pgTable("sessions", {
   })
     .notNull()
     .default("react-ts-vite-tailwind-v4"),
+  createdAt: timestamp().notNull().defaultNow(),
+  updatedAt: timestamp().notNull().defaultNow(),
+});
+
+export const sessions = pgTable("sessions", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  batchId: integer().references(() => batches.id),
+  agentInputSetId: integer("agent_input_set_id")
+    .notNull()
+    .references(() => agentInputSets.id),
+  opencodeSessionId: text(),
+  modelId: text().notNull(),
+  providerId: text().notNull(),
   status: sessionStatusEnum().notNull().default("uninitialized"),
   error: text(),
 });

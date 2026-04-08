@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -19,33 +19,34 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  AlertCircle,
   Check,
-  Loader2,
   ChevronDown,
   ChevronUp,
-  FileText,
   Cpu,
-  Plus,
-  Pencil,
-  Trash2,
-  Save,
-  X,
+  FileText,
   Layers,
+  Loader2,
+  Pencil,
+  Plus,
+  Save,
   Search,
-  AlertCircle,
+  Trash2,
+  X,
 } from "lucide-react";
 import { useNavigate } from "react-router";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  useModels,
   useCreateBatch,
-  usePrompts,
   useCreatePrompt,
-  useUpdatePrompt,
   useDeletePrompt,
+  useModels,
+  usePrompts,
   useStarters,
-  type Prompt,
+  useUpdatePrompt,
   type ModelConfig,
+  type Prompt,
+  type SessionDefinitionPayload,
 } from "@/hooks/queries";
 import { toast } from "sonner";
 
@@ -56,8 +57,33 @@ type Model = {
   providerId: string;
 };
 
+type ComparisonMode = "many-models" | "many-inputs";
+
+type InputDraft = {
+  id: string;
+  selectedPromptId: string;
+  customPromptTitle: string;
+  customPromptText: string;
+  isPromptExpanded: boolean;
+  starterTemplateId: string;
+};
+
+const createInputDraft = (starterTemplateId = ""): InputDraft => ({
+  id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  selectedPromptId: "",
+  customPromptTitle: "",
+  customPromptText: "",
+  isPromptExpanded: false,
+  starterTemplateId,
+});
+
 export default function Requests() {
+  const [comparisonMode, setComparisonMode] =
+    useState<ComparisonMode>("many-models");
   const [selectedModels, setSelectedModels] = useState<Model[]>([]);
+  const [selectedSingleModel, setSelectedSingleModel] = useState<Model | null>(
+    null,
+  );
   const [selectedPromptId, setSelectedPromptId] = useState<string>("");
   const [customPromptTitle, setCustomPromptTitle] = useState("");
   const [customPromptText, setCustomPromptText] = useState("");
@@ -66,8 +92,10 @@ export default function Requests() {
   const [selectedStarterId, setSelectedStarterId] = useState("");
   const [modelSearch, setModelSearch] = useState("");
   const [debouncedModelSearch, setDebouncedModelSearch] = useState("");
+  const [inputDrafts, setInputDrafts] = useState<InputDraft[]>([
+    createInputDraft(),
+  ]);
 
-  // Edit mode state
   const [editingPromptId, setEditingPromptId] = useState<number | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
@@ -85,7 +113,17 @@ export default function Requests() {
   const updatePrompt = useUpdatePrompt();
   const deletePrompt = useDeletePrompt();
 
-  const availableModels = modelsData?.models || [];
+  const availableModels = useMemo(
+    () => modelsData?.models ?? [],
+    [modelsData?.models],
+  );
+  const availableStarters = useMemo(() => startersData ?? [], [startersData]);
+  const storedPrompts = useMemo(
+    () => promptsData?.prompts ?? [],
+    [promptsData?.prompts],
+  );
+  const defaultStarterId = availableStarters[0]?.id ?? "";
+
   const filteredModels = useMemo(() => {
     const q = debouncedModelSearch.trim().toLowerCase();
     if (!q) return availableModels;
@@ -95,13 +133,14 @@ export default function Requests() {
       return hay.includes(q);
     });
   }, [availableModels, debouncedModelSearch]);
-  const availableStarters = startersData || [];
 
   useEffect(() => {
     if (availableStarters.length === 0) return;
     setSelectedStarterId((prev) => {
-      if (prev && availableStarters.some((s) => s.id === prev)) return prev;
-      return availableStarters[0].id;
+      if (prev && availableStarters.some((starter) => starter.id === prev)) {
+        return prev;
+      }
+      return availableStarters[0]!.id;
     });
   }, [availableStarters]);
 
@@ -112,44 +151,106 @@ export default function Requests() {
     );
     return () => window.clearTimeout(t);
   }, [modelSearch]);
-  const storedPrompts = useMemo(
-    () => promptsData?.prompts || [],
-    [promptsData?.prompts],
-  );
 
   const isCustomPrompt = selectedPromptId === CUSTOM_PROMPT_ID;
-
   const selectedPrompt = useMemo(() => {
     if (isCustomPrompt) return null;
-    return (
-      storedPrompts.find((p) => p.id.toString() === selectedPromptId) || null
-    );
-  }, [selectedPromptId, storedPrompts, isCustomPrompt]);
+    return storedPrompts.find((p) => p.id.toString() === selectedPromptId) ?? null;
+  }, [isCustomPrompt, selectedPromptId, storedPrompts]);
 
   const selectedStarter = useMemo(
-    () => availableStarters.find((s) => s.id === selectedStarterId),
+    () => availableStarters.find((starter) => starter.id === selectedStarterId),
     [availableStarters, selectedStarterId],
   );
 
   const currentPromptText = isCustomPrompt
     ? customPromptText
-    : selectedPrompt?.description || "";
+    : selectedPrompt?.description ?? "";
+
+  const getStoredPrompt = (promptId: string) =>
+    storedPrompts.find((prompt) => prompt.id.toString() === promptId) ?? null;
+
+  const getEffectiveStarterId = (starterTemplateId: string) => {
+    if (
+      starterTemplateId &&
+      availableStarters.some((starter) => starter.id === starterTemplateId)
+    ) {
+      return starterTemplateId;
+    }
+    return defaultStarterId;
+  };
+
+  const isInputDraftCustom = (draft: InputDraft) =>
+    draft.selectedPromptId === CUSTOM_PROMPT_ID;
+
+  const isInputDraftComplete = (draft: InputDraft) => {
+    const starterTemplateId = getEffectiveStarterId(draft.starterTemplateId);
+    if (!starterTemplateId) return false;
+
+    if (isInputDraftCustom(draft)) {
+      return (
+        draft.customPromptTitle.trim().length > 0 &&
+        draft.customPromptText.trim().length > 0
+      );
+    }
+
+    const prompt = getStoredPrompt(draft.selectedPromptId);
+    return prompt !== null;
+  };
+
+  const canSubmitManyModels =
+    selectedModels.length > 0 &&
+    !isSubmitting &&
+    currentPromptText.trim().length > 0 &&
+    selectedStarterId !== "";
+
+  const canSubmitManyInputs =
+    selectedSingleModel !== null &&
+    inputDrafts.length > 0 &&
+    inputDrafts.every(isInputDraftComplete) &&
+    !isSubmitting;
 
   const toggleModel = (id: string, providerId: string) => {
     setSelectedModels((prev) => {
       const isSelected = prev.some(
-        (mod) => mod.modelId === id && mod.providerId === providerId,
+        (model) => model.modelId === id && model.providerId === providerId,
       );
       if (isSelected) {
         return prev.filter(
-          (mod) => !(mod.modelId === id && mod.providerId === providerId),
+          (model) => !(model.modelId === id && model.providerId === providerId),
         );
       }
       return [...prev, { modelId: id, providerId }];
     });
   };
 
-  // Separate function to save custom prompt
+  const toggleSingleModel = (id: string, providerId: string) => {
+    setSelectedSingleModel((prev) =>
+      prev?.modelId === id && prev.providerId === providerId
+        ? null
+        : { modelId: id, providerId },
+    );
+  };
+
+  const updateInputDraft = (draftId: string, patch: Partial<InputDraft>) => {
+    setInputDrafts((prev) =>
+      prev.map((draft) => (draft.id === draftId ? { ...draft, ...patch } : draft)),
+    );
+  };
+
+  const addInputDraft = () => {
+    setInputDrafts((prev) => [
+      ...prev,
+      createInputDraft(selectedStarterId || defaultStarterId),
+    ]);
+  };
+
+  const removeInputDraft = (draftId: string) => {
+    setInputDrafts((prev) =>
+      prev.length === 1 ? prev : prev.filter((draft) => draft.id !== draftId),
+    );
+  };
+
   const handleSaveCustomPrompt = async () => {
     if (!customPromptTitle.trim() || !customPromptText.trim()) {
       toast.error("Please provide both title and description");
@@ -162,7 +263,6 @@ export default function Requests() {
         description: customPromptText.trim(),
       });
       toast.success("Prompt saved!");
-      // Select the newly created prompt
       setSelectedPromptId(saved.id.toString());
       setCustomPromptTitle("");
       setCustomPromptText("");
@@ -172,21 +272,18 @@ export default function Requests() {
     }
   };
 
-  // Start editing a prompt
   const handleStartEdit = (prompt: Prompt) => {
     setEditingPromptId(prompt.id);
     setEditTitle(prompt.title);
     setEditDescription(prompt.description);
   };
 
-  // Cancel editing
   const handleCancelEdit = () => {
     setEditingPromptId(null);
     setEditTitle("");
     setEditDescription("");
   };
 
-  // Save edited prompt
   const handleSaveEdit = async () => {
     if (!editingPromptId || !editTitle.trim() || !editDescription.trim()) {
       toast.error("Please provide both title and description");
@@ -207,7 +304,6 @@ export default function Requests() {
     }
   };
 
-  // Remove from library only (canonical prompt remains for existing batches)
   const handleRemoveFromLibrary = async (libraryId: number, promptId: number) => {
     try {
       await deletePrompt.mutateAsync(libraryId);
@@ -221,65 +317,120 @@ export default function Requests() {
     }
   };
 
-  // Start comparison (batch creation only)
   const handleStartComparison = async () => {
-    if (selectedModels.length === 0 || !selectedStarterId) {
+    if (comparisonMode === "many-models") {
+      if (!selectedStarterId || selectedModels.length === 0) return;
+
+      let promptId: number | undefined;
+      if (isCustomPrompt) {
+        if (!customPromptTitle.trim() || !customPromptText.trim()) {
+          toast.error("Add a title and prompt text, or choose a saved prompt");
+          return;
+        }
+      } else {
+        if (!selectedPromptId || !currentPromptText.trim()) return;
+        const parsed = Number.parseInt(selectedPromptId, 10);
+        if (Number.isNaN(parsed)) return;
+        promptId = parsed;
+      }
+
+      setIsSubmitting(true);
+      try {
+        if (isCustomPrompt) {
+          const saved = await createPrompt.mutateAsync({
+            title: customPromptTitle.trim(),
+            description: customPromptText.trim(),
+          });
+          promptId = saved.id;
+          setSelectedPromptId(saved.id.toString());
+          setCustomPromptTitle("");
+          setCustomPromptText("");
+        }
+
+        if (promptId === undefined) {
+          toast.error("Could not resolve prompt");
+          return;
+        }
+
+        const resolvedPromptId = promptId;
+        const sessions: SessionDefinitionPayload[] = selectedModels.map(
+          (model) => ({
+            modelConfig: {
+              id: model.modelId,
+              providerId: model.providerId,
+            },
+            promptId: resolvedPromptId,
+            starterTemplate: selectedStarterId,
+          }),
+        );
+
+        const created = await createBatch.mutateAsync({ sessions });
+        toast.success("Batch created successfully!");
+        navigate(`/runs/${created.batchId}`);
+      } catch (error) {
+        console.error("Error creating batch:", error);
+        toast.error("Error creating batch. Please try again.");
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 
-    let resolvedPromptId: number | undefined;
-    if (isCustomPrompt) {
-      if (!customPromptTitle.trim() || !customPromptText.trim()) {
-        toast.error("Add a title and prompt text, or choose a saved prompt");
-        return;
-      }
-    } else {
-      if (!selectedPromptId || !currentPromptText.trim()) {
-        return;
-      }
-      const parsed = parseInt(selectedPromptId, 10);
-      if (Number.isNaN(parsed)) return;
-      resolvedPromptId = parsed;
+    if (!selectedSingleModel) {
+      toast.error("Choose one model to compare across inputs");
+      return;
     }
 
-    const modelConfigs = selectedModels
-      .map((model) => {
-        return {
-          id: model.modelId,
-          providerId: model.providerId,
-        };
-      })
-      .filter((config) => config.providerId);
+    if (inputDrafts.length === 0 || !inputDrafts.every(isInputDraftComplete)) {
+      toast.error("Complete every input before starting the comparison");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
-      let promptId = resolvedPromptId;
-      if (isCustomPrompt) {
-        const saved = await createPrompt.mutateAsync({
-          title: customPromptTitle.trim(),
-          description: customPromptText.trim(),
+      const sessions: SessionDefinitionPayload[] = [];
+
+      for (const draft of inputDrafts) {
+        let promptId: number;
+        if (isInputDraftCustom(draft)) {
+          const saved = await createPrompt.mutateAsync({
+            title: draft.customPromptTitle.trim(),
+            description: draft.customPromptText.trim(),
+          });
+          promptId = saved.id;
+        } else {
+          const parsed = Number.parseInt(draft.selectedPromptId, 10);
+          if (Number.isNaN(parsed)) {
+            throw new Error("Could not resolve one of the selected prompts");
+          }
+          promptId = parsed;
+        }
+
+        const starterTemplate = getEffectiveStarterId(draft.starterTemplateId);
+        if (!starterTemplate) {
+          throw new Error("Choose a starter template for every input");
+        }
+
+        sessions.push({
+          modelConfig: {
+            id: selectedSingleModel.modelId,
+            providerId: selectedSingleModel.providerId,
+          },
+          promptId,
+          starterTemplate,
         });
-        promptId = saved.id;
-        setSelectedPromptId(saved.id.toString());
-        setCustomPromptTitle("");
-        setCustomPromptText("");
-      }
-      if (promptId === undefined) {
-        toast.error("Could not resolve prompt");
-        return;
       }
 
-      const created = await createBatch.mutateAsync({
-        modelConfigs,
-        promptId,
-        starterTemplate: selectedStarterId,
-      });
-
+      const created = await createBatch.mutateAsync({ sessions });
       toast.success("Batch created successfully!");
       navigate(`/runs/${created.batchId}`);
     } catch (error) {
       console.error("Error creating batch:", error);
-      toast.error("Error creating batch. Please try again.");
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Error creating batch. Please try again.",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -320,355 +471,681 @@ export default function Requests() {
 
   return (
     <div className="container py-8 mx-auto max-w-4xl">
-      {/* Header */}
       <div className="mb-8">
         <h1 className="text-2xl font-semibold tracking-tight mb-2">
           New Comparison
         </h1>
         <p className="text-muted-foreground text-sm">
-          Select a prompt and models to compare their UI generation
-          capabilities.
+          {comparisonMode === "many-models"
+            ? "Compare many models against one session input."
+            : "Compare one model across multiple prompt and starter variants."}
         </p>
       </div>
 
       <div className="space-y-6">
-        {/* Prompt Selection */}
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base font-medium flex items-center gap-2">
-              <FileText className="w-4 h-4" />
-              Prompt
+            <CardTitle className="text-base font-medium">
+              Comparison Mode
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
-            {/* Prompt Selector */}
-            <div className="flex gap-3">
-              <Select
-                value={selectedPromptId}
-                onValueChange={(value) => {
-                  setSelectedPromptId(value);
-                  setIsPromptExpanded(false);
-                  handleCancelEdit();
-                }}
-              >
-                <SelectTrigger className="flex-1">
-                  <SelectValue placeholder="Select a prompt..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {storedPrompts.map((prompt) => (
-                    <SelectItem key={prompt.id} value={prompt.id.toString()}>
-                      {prompt.title}
-                    </SelectItem>
-                  ))}
-                  <SelectItem value={CUSTOM_PROMPT_ID}>
-                    <span className="flex items-center gap-2">
-                      <Plus className="w-3 h-3 shrink-0" />
-                      Write custom prompt...
-                    </span>
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+          <CardContent className="grid gap-3 md:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setComparisonMode("many-models")}
+              className={`rounded-lg border p-4 text-left transition-colors ${
+                comparisonMode === "many-models"
+                  ? "border-primary bg-primary/5"
+                  : "border-border hover:border-primary/40"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <p className="font-medium text-sm">Many models, one input</p>
+                {comparisonMode === "many-models" && (
+                  <Badge variant="secondary">Active</Badge>
+                )}
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Reuse one prompt and starter template across multiple models.
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setComparisonMode("many-inputs")}
+              className={`rounded-lg border p-4 text-left transition-colors ${
+                comparisonMode === "many-inputs"
+                  ? "border-primary bg-primary/5"
+                  : "border-border hover:border-primary/40"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <p className="font-medium text-sm">One model, many inputs</p>
+                {comparisonMode === "many-inputs" && (
+                  <Badge variant="secondary">Active</Badge>
+                )}
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Hold the model fixed and compare different prompt/template pairs.
+              </p>
+            </button>
+          </CardContent>
+        </Card>
 
-            {/* Custom Prompt Input */}
-            {isCustomPrompt && (
-              <div className="space-y-3 rounded-lg border border-dashed bg-muted/30 p-4">
-                <Input
-                  value={customPromptTitle}
-                  onChange={(e) => setCustomPromptTitle(e.target.value)}
-                  placeholder="Prompt title"
-                  disabled={isSubmitting}
-                />
-                <Textarea
-                  value={customPromptText}
-                  onChange={(e) => setCustomPromptText(e.target.value)}
-                  placeholder="Describe what you want the AI to build..."
-                  className="min-h-[120px] resize-y"
-                  disabled={isSubmitting}
-                />
-                <div className="flex justify-end">
+        {comparisonMode === "many-models" ? (
+          <>
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base font-medium flex items-center gap-2">
+                  <FileText className="w-4 h-4" />
+                  Prompt
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex gap-3">
+                  <Select
+                    value={selectedPromptId}
+                    onValueChange={(value) => {
+                      setSelectedPromptId(value);
+                      setIsPromptExpanded(false);
+                      handleCancelEdit();
+                    }}
+                  >
+                    <SelectTrigger className="flex-1">
+                      <SelectValue placeholder="Select a prompt..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {storedPrompts.map((prompt) => (
+                        <SelectItem key={prompt.id} value={prompt.id.toString()}>
+                          {prompt.title}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value={CUSTOM_PROMPT_ID}>
+                        <span className="flex items-center gap-2">
+                          <Plus className="w-3 h-3 shrink-0" />
+                          Write custom prompt...
+                        </span>
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {isCustomPrompt && (
+                  <div className="space-y-3 rounded-lg border border-dashed bg-muted/30 p-4">
+                    <Input
+                      value={customPromptTitle}
+                      onChange={(e) => setCustomPromptTitle(e.target.value)}
+                      placeholder="Prompt title"
+                      disabled={isSubmitting}
+                    />
+                    <Textarea
+                      value={customPromptText}
+                      onChange={(e) => setCustomPromptText(e.target.value)}
+                      placeholder="Describe what you want the AI to build..."
+                      className="min-h-[120px] resize-y"
+                      disabled={isSubmitting}
+                    />
+                    <div className="flex justify-end">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleSaveCustomPrompt}
+                        disabled={
+                          !customPromptTitle.trim() ||
+                          !customPromptText.trim() ||
+                          createPrompt.isPending
+                        }
+                      >
+                        {createPrompt.isPending ? (
+                          <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                        ) : (
+                          <Save className="w-4 h-4 mr-2" />
+                        )}
+                        Save Prompt
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {selectedPrompt && !isEditing && (
+                  <Collapsible
+                    open={isPromptExpanded}
+                    onOpenChange={setIsPromptExpanded}
+                    className="space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <CollapsibleTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="gap-2 text-muted-foreground hover:text-foreground"
+                        >
+                          {isPromptExpanded ? (
+                            <ChevronUp className="w-4 h-4" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4" />
+                          )}
+                          <span>
+                            {isPromptExpanded ? "Hide" : "Show"} prompt details
+                          </span>
+                        </Button>
+                      </CollapsibleTrigger>
+
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2"
+                          onClick={() => handleStartEdit(selectedPrompt)}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-destructive hover:text-destructive"
+                          onClick={() =>
+                            handleRemoveFromLibrary(
+                              selectedPrompt.libraryId,
+                              selectedPrompt.id,
+                            )
+                          }
+                          disabled={deletePrompt.isPending}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    <CollapsibleContent>
+                      <div className="p-4 bg-muted/50 rounded-lg border text-sm">
+                        <pre className="whitespace-pre-wrap font-sans leading-relaxed text-foreground/90">
+                          {selectedPrompt.description}
+                        </pre>
+                      </div>
+                    </CollapsibleContent>
+                  </Collapsible>
+                )}
+
+                {selectedPrompt && isEditing && (
+                  <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
+                    <Input
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      placeholder="Prompt title"
+                      disabled={updatePrompt.isPending}
+                    />
+                    <Textarea
+                      value={editDescription}
+                      onChange={(e) => setEditDescription(e.target.value)}
+                      placeholder="Prompt description..."
+                      className="min-h-[120px] resize-y"
+                      disabled={updatePrompt.isPending}
+                    />
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={handleCancelEdit}
+                        disabled={updatePrompt.isPending}
+                      >
+                        <X className="w-4 h-4 mr-2" />
+                        Cancel
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={handleSaveEdit}
+                        disabled={
+                          !editTitle.trim() ||
+                          !editDescription.trim() ||
+                          updatePrompt.isPending
+                        }
+                      >
+                        {updatePrompt.isPending ? (
+                          <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                        ) : (
+                          <Save className="w-4 h-4 mr-2" />
+                        )}
+                        Save Changes
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base font-medium flex items-center gap-2">
+                  <Layers className="w-4 h-4" />
+                  Starter template
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {availableStarters.length === 0 ? (
+                  <div className="py-6 text-center text-muted-foreground text-sm">
+                    No starter templates available
+                  </div>
+                ) : (
+                  <Select
+                    value={selectedStarterId}
+                    onValueChange={setSelectedStarterId}
+                    disabled={isSubmitting}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Select a starter template...">
+                        {selectedStarter?.name}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableStarters.map((starter) => (
+                        <SelectItem key={starter.id} value={starter.id}>
+                          <div className="flex flex-col gap-0.5 py-0.5 text-left max-w-[min(100vw-4rem,28rem)]">
+                            <span className="font-medium leading-tight">
+                              {starter.name}
+                            </span>
+                            <span className="text-xs text-muted-foreground font-normal leading-snug line-clamp-2">
+                              {starter.description}
+                            </span>
+                          </div>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between">
+                  <CardTitle className="text-base font-medium flex items-center gap-2">
+                    <Cpu className="w-4 h-4" />
+                    Models
+                  </CardTitle>
+                  <span className="text-xs text-muted-foreground">
+                    {selectedModels.length} selected
+                  </span>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="space-y-2">
+                  <Label htmlFor="model-search" className="sr-only">
+                    Search models
+                  </Label>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                    <Input
+                      id="model-search"
+                      type="search"
+                      value={modelSearch}
+                      onChange={(e) => setModelSearch(e.target.value)}
+                      placeholder="Search models..."
+                      disabled={isSubmitting}
+                      className="pl-9"
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </div>
+                </div>
+                {availableModels.length === 0 ? (
+                  <div className="py-8 text-center text-muted-foreground text-sm">
+                    No models available
+                  </div>
+                ) : filteredModels.length === 0 ? (
+                  <div className="py-8 text-center text-muted-foreground text-sm">
+                    No models match &ldquo;{debouncedModelSearch.trim()}&rdquo;
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {filteredModels.map((model: ModelConfig) => {
+                      const isSelected = selectedModels.some(
+                        (selected) =>
+                          selected.modelId === model.id &&
+                          selected.providerId === model.providerId,
+                      );
+                      return (
+                        <button
+                          key={`${model.id}-${model.providerId}`}
+                          type="button"
+                          onClick={() => toggleModel(model.id, model.providerId)}
+                          disabled={isSubmitting}
+                          className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-all duration-150 select-none ${
+                            isSelected
+                              ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                              : "border-border bg-background hover:border-primary/50 hover:bg-muted"
+                          } disabled:cursor-not-allowed disabled:opacity-50`}
+                        >
+                          <span
+                            className={`flex size-4 shrink-0 items-center justify-center rounded border transition-colors duration-150 ${
+                              isSelected
+                                ? "border-primary-foreground/30 bg-primary-foreground/20"
+                                : "border-muted-foreground/30"
+                            }`}
+                          >
+                            {isSelected && <Check className="size-3" />}
+                          </span>
+                          <span className="font-medium">{model.modelName}</span>
+                          <Badge
+                            variant="secondary"
+                            className={`px-1.5 py-0 text-[10px] ${
+                              isSelected
+                                ? "border-0 bg-primary-foreground/20 text-primary-foreground"
+                                : ""
+                            }`}
+                          >
+                            {model.providerName}
+                          </Badge>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </>
+        ) : (
+          <>
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between">
+                  <CardTitle className="text-base font-medium flex items-center gap-2">
+                    <Cpu className="w-4 h-4" />
+                    Model
+                  </CardTitle>
+                  <span className="text-xs text-muted-foreground">
+                    {selectedSingleModel ? "1 selected" : "Choose 1"}
+                  </span>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="space-y-2">
+                  <Label htmlFor="single-model-search" className="sr-only">
+                    Search models
+                  </Label>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                    <Input
+                      id="single-model-search"
+                      type="search"
+                      value={modelSearch}
+                      onChange={(e) => setModelSearch(e.target.value)}
+                      placeholder="Search models..."
+                      disabled={isSubmitting}
+                      className="pl-9"
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </div>
+                </div>
+                {availableModels.length === 0 ? (
+                  <div className="py-8 text-center text-muted-foreground text-sm">
+                    No models available
+                  </div>
+                ) : filteredModels.length === 0 ? (
+                  <div className="py-8 text-center text-muted-foreground text-sm">
+                    No models match &ldquo;{debouncedModelSearch.trim()}&rdquo;
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {filteredModels.map((model: ModelConfig) => {
+                      const isSelected =
+                        selectedSingleModel?.modelId === model.id &&
+                        selectedSingleModel.providerId === model.providerId;
+                      return (
+                        <button
+                          key={`${model.id}-${model.providerId}`}
+                          type="button"
+                          onClick={() =>
+                            toggleSingleModel(model.id, model.providerId)
+                          }
+                          disabled={isSubmitting}
+                          className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-all duration-150 select-none ${
+                            isSelected
+                              ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                              : "border-border bg-background hover:border-primary/50 hover:bg-muted"
+                          } disabled:cursor-not-allowed disabled:opacity-50`}
+                        >
+                          <span
+                            className={`flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150 ${
+                              isSelected
+                                ? "border-primary-foreground/30 bg-primary-foreground/20"
+                                : "border-muted-foreground/30"
+                            }`}
+                          >
+                            {isSelected && <Check className="size-3" />}
+                          </span>
+                          <span className="font-medium">{model.modelName}</span>
+                          <Badge
+                            variant="secondary"
+                            className={`px-1.5 py-0 text-[10px] ${
+                              isSelected
+                                ? "border-0 bg-primary-foreground/20 text-primary-foreground"
+                                : ""
+                            }`}
+                          >
+                            {model.providerName}
+                          </Badge>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between gap-3">
+                  <CardTitle className="text-base font-medium flex items-center gap-2">
+                    <FileText className="w-4 h-4" />
+                    Session Inputs
+                  </CardTitle>
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={handleSaveCustomPrompt}
-                    disabled={
-                      !customPromptTitle.trim() ||
-                      !customPromptText.trim() ||
-                      createPrompt.isPending
-                    }
+                    onClick={addInputDraft}
+                    disabled={isSubmitting}
                   >
-                    {createPrompt.isPending ? (
-                      <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                    ) : (
-                      <Save className="w-4 h-4 mr-2" />
-                    )}
-                    Save Prompt
+                    <Plus className="w-3.5 h-3.5 mr-2" />
+                    Add Input
                   </Button>
                 </div>
-              </div>
-            )}
-
-            {/* Prompt Preview (for stored prompts) */}
-            {selectedPrompt && !isEditing && (
-              <Collapsible
-                open={isPromptExpanded}
-                onOpenChange={setIsPromptExpanded}
-                className="space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <CollapsibleTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="gap-2 text-muted-foreground hover:text-foreground"
-                    >
-                      {isPromptExpanded ? (
-                        <ChevronUp className="w-4 h-4" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4" />
-                      )}
-                      <span>
-                        {isPromptExpanded ? "Hide" : "Show"} prompt details
-                      </span>
-                    </Button>
-                  </CollapsibleTrigger>
-
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2"
-                      onClick={() => handleStartEdit(selectedPrompt)}
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-destructive hover:text-destructive"
-                      onClick={() =>
-                        handleRemoveFromLibrary(
-                          selectedPrompt.libraryId,
-                          selectedPrompt.id,
-                        )
-                      }
-                      disabled={deletePrompt.isPending}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
-                </div>
-
-                <CollapsibleContent>
-                  <div className="p-4 bg-muted/50 rounded-lg border text-sm">
-                    <pre className="whitespace-pre-wrap font-sans leading-relaxed text-foreground/90">
-                      {selectedPrompt.description}
-                    </pre>
-                  </div>
-                </CollapsibleContent>
-              </Collapsible>
-            )}
-
-            {/* Edit Mode */}
-            {selectedPrompt && isEditing && (
-              <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
-                <Input
-                  value={editTitle}
-                  onChange={(e) => setEditTitle(e.target.value)}
-                  placeholder="Prompt title"
-                  disabled={updatePrompt.isPending}
-                />
-                <Textarea
-                  value={editDescription}
-                  onChange={(e) => setEditDescription(e.target.value)}
-                  placeholder="Prompt description..."
-                  className="min-h-[120px] resize-y"
-                  disabled={updatePrompt.isPending}
-                />
-                <div className="flex justify-end gap-2">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleCancelEdit}
-                    disabled={updatePrompt.isPending}
-                  >
-                    <X className="w-4 h-4 mr-2" />
-                    Cancel
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={handleSaveEdit}
-                    disabled={
-                      !editTitle.trim() ||
-                      !editDescription.trim() ||
-                      updatePrompt.isPending
-                    }
-                  >
-                    {updatePrompt.isPending ? (
-                      <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                    ) : (
-                      <Save className="w-4 h-4 mr-2" />
-                    )}
-                    Save Changes
-                  </Button>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Starter template */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-medium flex items-center gap-2">
-              <Layers className="w-4 h-4" />
-              Starter template
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {availableStarters.length === 0 ? (
-              <div className="py-6 text-center text-muted-foreground text-sm">
-                No starter templates available
-              </div>
-            ) : (
-              <Select
-                value={selectedStarterId}
-                onValueChange={setSelectedStarterId}
-                disabled={isSubmitting}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Select a starter template...">
-                    {selectedStarter?.name}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {availableStarters.map((starter) => (
-                    <SelectItem key={starter.id} value={starter.id}>
-                      <div className="flex flex-col gap-0.5 py-0.5 text-left max-w-[min(100vw-4rem,28rem)]">
-                        <span className="font-medium leading-tight">
-                          {starter.name}
-                        </span>
-                        <span className="text-xs text-muted-foreground font-normal leading-snug line-clamp-2">
-                          {starter.description}
-                        </span>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Model Selection */}
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-medium flex items-center gap-2">
-                <Cpu className="w-4 h-4" />
-                Models
-              </CardTitle>
-              <span className="text-xs text-muted-foreground">
-                {selectedModels.length} selected
-              </span>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="space-y-2">
-              <Label htmlFor="model-search" className="sr-only">
-                Search models
-              </Label>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                <Input
-                  id="model-search"
-                  type="search"
-                  value={modelSearch}
-                  onChange={(e) => setModelSearch(e.target.value)}
-                  placeholder="Search models..."
-                  disabled={isSubmitting}
-                  className="pl-9"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </div>
-            </div>
-            {availableModels.length === 0 ? (
-              <div className="py-8 text-center text-muted-foreground text-sm">
-                No models available
-              </div>
-            ) : filteredModels.length === 0 ? (
-              <div className="py-8 text-center text-muted-foreground text-sm">
-                No models match &ldquo;{debouncedModelSearch.trim()}&rdquo;
-              </div>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {filteredModels.map((model: ModelConfig) => {
-                  const isSelected = selectedModels.some(
-                    (mod) =>
-                      mod.modelId === model.id &&
-                      mod.providerId === model.providerId,
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {inputDrafts.map((draft, index) => {
+                  const selectedDraftPrompt = isInputDraftCustom(draft)
+                    ? null
+                    : getStoredPrompt(draft.selectedPromptId);
+                  const effectiveStarterId = getEffectiveStarterId(
+                    draft.starterTemplateId,
                   );
+                  const effectiveStarter = availableStarters.find(
+                    (starter) => starter.id === effectiveStarterId,
+                  );
+
                   return (
-                    <button
-                      key={`${model.id}-${model.providerId}`}
-                      type="button"
-                      onClick={() => toggleModel(model.id, model.providerId)}
-                      disabled={isSubmitting}
-                      className={`
-                        inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm
-                        transition-all duration-150 select-none
-                        ${
-                          isSelected
-                            ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                            : "border-border bg-background hover:border-primary/50 hover:bg-muted"
-                        }
-                        disabled:cursor-not-allowed disabled:opacity-50
-                      `}
-                    >
-                      <span
-                        className={`
-                          flex size-4 shrink-0 items-center justify-center rounded border transition-colors duration-150
-                          ${
-                            isSelected
-                              ? "border-primary-foreground/30 bg-primary-foreground/20"
-                              : "border-muted-foreground/30"
-                          }
-                        `}
-                      >
-                        {isSelected && <Check className="size-3" />}
-                      </span>
-                      <span className="font-medium">{model.modelName}</span>
-                      <Badge
-                        variant="secondary"
-                        className={`px-1.5 py-0 text-[10px] ${
-                          isSelected
-                            ? "border-0 bg-primary-foreground/20 text-primary-foreground"
-                            : ""
-                        }`}
-                      >
-                        {model.providerName}
-                      </Badge>
-                    </button>
+                    <div key={draft.id} className="rounded-lg border p-4 space-y-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-medium">Input {index + 1}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {isInputDraftCustom(draft)
+                              ? draft.customPromptTitle.trim() || "Custom prompt"
+                              : selectedDraftPrompt?.title || "Choose a prompt"}
+                          </p>
+                        </div>
+                        {inputDrafts.length > 1 && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => removeInputDraft(draft.id)}
+                            disabled={isSubmitting}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        )}
+                      </div>
+
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <div className="space-y-2">
+                          <Label>Prompt</Label>
+                          <Select
+                            value={draft.selectedPromptId}
+                            onValueChange={(value) =>
+                              updateInputDraft(draft.id, {
+                                selectedPromptId: value,
+                                isPromptExpanded: false,
+                              })
+                            }
+                            disabled={isSubmitting}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select a prompt..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {storedPrompts.map((prompt) => (
+                                <SelectItem
+                                  key={prompt.id}
+                                  value={prompt.id.toString()}
+                                >
+                                  {prompt.title}
+                                </SelectItem>
+                              ))}
+                              <SelectItem value={CUSTOM_PROMPT_ID}>
+                                <span className="flex items-center gap-2">
+                                  <Plus className="w-3 h-3 shrink-0" />
+                                  Write custom prompt...
+                                </span>
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label>Starter template</Label>
+                          {availableStarters.length === 0 ? (
+                            <div className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
+                              No starter templates available
+                            </div>
+                          ) : (
+                            <Select
+                              value={effectiveStarterId}
+                              onValueChange={(value) =>
+                                updateInputDraft(draft.id, {
+                                  starterTemplateId: value,
+                                })
+                              }
+                              disabled={isSubmitting}
+                            >
+                              <SelectTrigger>
+                                <SelectValue placeholder="Select a starter template...">
+                                  {effectiveStarter?.name}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                {availableStarters.map((starter) => (
+                                  <SelectItem key={starter.id} value={starter.id}>
+                                    <div className="flex flex-col gap-0.5 py-0.5 text-left max-w-[min(100vw-4rem,28rem)]">
+                                      <span className="font-medium leading-tight">
+                                        {starter.name}
+                                      </span>
+                                      <span className="text-xs text-muted-foreground font-normal leading-snug line-clamp-2">
+                                        {starter.description}
+                                      </span>
+                                    </div>
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          )}
+                        </div>
+                      </div>
+
+                      {isInputDraftCustom(draft) ? (
+                        <div className="space-y-3 rounded-lg border border-dashed bg-muted/30 p-4">
+                          <Input
+                            value={draft.customPromptTitle}
+                            onChange={(e) =>
+                              updateInputDraft(draft.id, {
+                                customPromptTitle: e.target.value,
+                              })
+                            }
+                            placeholder="Prompt title"
+                            disabled={isSubmitting}
+                          />
+                          <Textarea
+                            value={draft.customPromptText}
+                            onChange={(e) =>
+                              updateInputDraft(draft.id, {
+                                customPromptText: e.target.value,
+                              })
+                            }
+                            placeholder="Describe what you want the AI to build..."
+                            className="min-h-[120px] resize-y"
+                            disabled={isSubmitting}
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            Custom prompts are saved to the prompt library when the
+                            comparison starts.
+                          </p>
+                        </div>
+                      ) : (
+                        selectedDraftPrompt && (
+                          <Collapsible
+                            open={draft.isPromptExpanded}
+                            onOpenChange={(open) =>
+                              updateInputDraft(draft.id, {
+                                isPromptExpanded: open,
+                              })
+                            }
+                            className="space-y-2"
+                          >
+                            <CollapsibleTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="gap-2 text-muted-foreground hover:text-foreground"
+                              >
+                                {draft.isPromptExpanded ? (
+                                  <ChevronUp className="w-4 h-4" />
+                                ) : (
+                                  <ChevronDown className="w-4 h-4" />
+                                )}
+                                <span>
+                                  {draft.isPromptExpanded ? "Hide" : "Show"} prompt
+                                  details
+                                </span>
+                              </Button>
+                            </CollapsibleTrigger>
+                            <CollapsibleContent>
+                              <div className="p-4 bg-muted/50 rounded-lg border text-sm">
+                                <pre className="whitespace-pre-wrap font-sans leading-relaxed text-foreground/90">
+                                  {selectedDraftPrompt.description}
+                                </pre>
+                              </div>
+                            </CollapsibleContent>
+                          </Collapsible>
+                        )
+                      )}
+                    </div>
                   );
                 })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+              </CardContent>
+            </Card>
+          </>
+        )}
 
-        {/* Submit */}
         <div className="flex justify-end pt-2">
           <Button
             size="lg"
             onClick={handleStartComparison}
             disabled={
-              selectedModels.length === 0 ||
-              isSubmitting ||
-              !currentPromptText.trim() ||
-              !selectedStarterId
+              comparisonMode === "many-models"
+                ? !canSubmitManyModels
+                : !canSubmitManyInputs
             }
-            className="min-w-[180px]"
+            className="min-w-[220px]"
           >
             {isSubmitting ? (
               <>
@@ -678,14 +1155,14 @@ export default function Requests() {
             ) : (
               <>
                 Start Comparison
-                {selectedModels.length > 0 && (
-                  <Badge
-                    variant="secondary"
-                    className="ml-2 bg-primary-foreground/20 text-primary-foreground border-0"
-                  >
-                    {selectedModels.length}
-                  </Badge>
-                )}
+                <Badge
+                  variant="secondary"
+                  className="ml-2 bg-primary-foreground/20 text-primary-foreground border-0"
+                >
+                  {comparisonMode === "many-models"
+                    ? selectedModels.length
+                    : inputDrafts.length}
+                </Badge>
               </>
             )}
           </Button>

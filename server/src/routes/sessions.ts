@@ -178,7 +178,7 @@ export async function triggerSessionRun(
   if (!promptMessage) {
     return {
       ok: false,
-      error: "No message provided and the batch has no linked prompt text",
+      error: "No message provided and the session has no linked prompt text",
       statusCode: 400,
     };
   }

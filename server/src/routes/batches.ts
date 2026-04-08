@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   createBatch,
+  createAgentInputSet,
   createSession,
   getAllBatches,
   getBatchById,
@@ -8,9 +9,10 @@ import {
   batchExists,
   deleteSessionRowOnly,
   deleteBatchRowOnly,
+  getPromptById,
 } from "../data/access";
 import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
-import { type StarterTemplateId, parseStarterTemplateId } from "../starters";
+import { type StarterTemplateId } from "../starters";
 import { triggerSessionRun } from "./sessions";
 import { getSessionPort, getDevServerStatus } from "../dev-server-registry";
 import { parseWithSchema } from "../validation/http";
@@ -22,68 +24,106 @@ import {
 
 const router: Router = Router();
 
+type SessionDefinition = {
+  modelConfig: { providerId: string; id: string };
+  promptId: number;
+  starterTemplate: StarterTemplateId;
+};
+
+type CreatedSessionInput = {
+  agentInputSetId: number;
+  promptId: number;
+  promptTitle: string;
+  promptText: string;
+  starterTemplate: StarterTemplateId;
+};
+
+async function resolveSessionInput(
+  sessionDefinition: SessionDefinition,
+): Promise<CreatedSessionInput> {
+  const prompt = await getPromptById(sessionDefinition.promptId);
+  if (!prompt) {
+    throw new Error("Prompt not found");
+  }
+
+  const agentInputSet = await createAgentInputSet(
+    sessionDefinition.promptId,
+    sessionDefinition.starterTemplate,
+  );
+
+  return {
+    agentInputSetId: agentInputSet.id,
+    promptId: prompt.id,
+    promptTitle: prompt.title,
+    promptText: prompt.description,
+    starterTemplate: sessionDefinition.starterTemplate,
+  };
+}
+
+function sessionResponse(
+  sessionId: number,
+  modelConfig: { providerId: string; id: string },
+  resolvedInput: CreatedSessionInput,
+) {
+  return {
+    id: sessionId,
+    modelConfig,
+    agentInputSetId: resolvedInput.agentInputSetId,
+    promptId: resolvedInput.promptId,
+    promptTitle: resolvedInput.promptTitle,
+    promptText: resolvedInput.promptText,
+    starterTemplate: resolvedInput.starterTemplate,
+    status: "uninitialized" as const,
+    devServerStatus: "stopped" as const,
+  };
+}
+
+function getRequestErrorStatus(errorMessage: string): number {
+  return /Prompt not found|Invalid starter template/i.test(errorMessage) ? 400 : 500;
+}
+
 // Create a batch with sessions (without running the prompt yet)
 router.post("/batches", async (req, res) => {
   const body = parseWithSchema(createBatchBodySchema, req.body, res);
   if (!body) return;
 
-  const {
-    modelConfigs,
-    promptId: parsedPromptId,
-    starterTemplate: starterTemplateId,
-  } = body;
+  const requestedSessions = body.sessions as SessionDefinition[];
 
   try {
-    const batch = await createBatch(
-      modelConfigs.map((c) => ({
-        providerId: c.providerId,
-        modelId: c.id,
-      })),
-      parsedPromptId,
-    );
+    const batch = await createBatch();
 
-    // Create all sessions upfront in setup_pending state
-    const sessionInfos: {
-      sessionId: number;
-      modelConfig: { providerId: string; id: string };
-    }[] = [];
-
-    for (const modelConfig of modelConfigs) {
+    const createdSessions = [];
+    for (const requestedSession of requestedSessions) {
+      const resolvedInput = await resolveSessionInput(requestedSession);
       const session = await createSession(
-        modelConfig.providerId,
-        modelConfig.id,
+        requestedSession.modelConfig.providerId,
+        requestedSession.modelConfig.id,
         batch.id,
-        starterTemplateId,
+        resolvedInput.agentInputSetId,
       );
-
-      sessionInfos.push({
-        sessionId: session.id,
-        modelConfig,
-      });
+      createdSessions.push(
+        sessionResponse(session.id, requestedSession.modelConfig, resolvedInput),
+      );
     }
 
     res.json({
       success: true,
       data: {
         batchId: batch.id,
-        sessions: sessionInfos.map((s) => ({
-          id: s.sessionId,
-          modelConfig: s.modelConfig,
-          starterTemplate: starterTemplateId,
-          status: "uninitialized",
-          devServerStatus: "stopped",
-        })),
+        sessions: createdSessions,
       },
     });
   } catch (error) {
     const errorMessage =
       error instanceof Error ? error.message : "Unknown error";
     console.error("Failed to create batch:", errorMessage);
-    res.status(500).json({ success: false, error: errorMessage });
+    res
+      .status(getRequestErrorStatus(errorMessage))
+      .json({ success: false, error: errorMessage });
   }
 });
 
-// Add sessions (models) to an existing batch — uses the same starter as existing sessions
+// Add sessions to an existing batch with explicit input selection.
 router.post("/batches/:id/sessions", async (req, res) => {
   const params = parseWithSchema(batchIdParamsSchema, req.params, res);
   if (!params) return;
@@ -91,7 +131,7 @@ router.post("/batches/:id/sessions", async (req, res) => {
 
   const body = parseWithSchema(addBatchSessionsBodySchema, req.body, res);
   if (!body) return;
-  const { modelConfigs } = body;
+  const requestedSessions = body.sessions as SessionDefinition[];
 
   try {
     const batch = await getBatchById(batchId);
@@ -99,70 +139,50 @@ router.post("/batches/:id/sessions", async (req, res) => {
       return res.status(404).json({ success: false, error: "Batch not found" });
     }
 
-    if (batch.sessions.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: "Batch has no sessions; cannot infer starter template",
-      });
-    }
-
-    let starterTemplateId: StarterTemplateId;
-    try {
-      starterTemplateId = parseStarterTemplateId(
-        batch.sessions[0]!.starterTemplate,
-      );
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Invalid starter template";
-      return res.status(400).json({ success: false, error: errorMessage });
-    }
-
     const existing = new Set(
-      batch.sessions.map((s) => `${s.providerId}\0${s.modelId}`),
+      batch.sessions.map(
+        (s) =>
+          `${s.providerId}\0${s.modelId}\0${s.promptId}\0${s.starterTemplate}`,
+      ),
     );
 
-    const skippedDuplicates: { providerId: string; id: string }[] = [];
-    const added: {
-      sessionId: number;
-      modelConfig: { providerId: string; id: string };
-    }[] = [];
+    const skippedDuplicates: Array<{
+      providerId: string;
+      id: string;
+      promptId: number;
+      starterTemplate: StarterTemplateId;
+    }> = [];
+    const added: ReturnType<typeof sessionResponse>[] = [];
 
-    for (const modelConfig of modelConfigs) {
-      const key = `${modelConfig.providerId}\0${modelConfig.id}`;
+    for (const requestedSession of requestedSessions) {
+      const resolvedInput = await resolveSessionInput(requestedSession);
+      const key = `${requestedSession.modelConfig.providerId}\0${requestedSession.modelConfig.id}\0${resolvedInput.promptId}\0${resolvedInput.starterTemplate}`;
       if (existing.has(key)) {
         skippedDuplicates.push({
-          providerId: modelConfig.providerId,
-          id: modelConfig.id,
+          providerId: requestedSession.modelConfig.providerId,
+          id: requestedSession.modelConfig.id,
+          promptId: resolvedInput.promptId,
+          starterTemplate: resolvedInput.starterTemplate,
         });
         continue;
       }
       existing.add(key);
       const session = await createSession(
-        modelConfig.providerId,
-        modelConfig.id,
+        requestedSession.modelConfig.providerId,
+        requestedSession.modelConfig.id,
         batchId,
-        starterTemplateId,
+        resolvedInput.agentInputSetId,
       );
-      added.push({
-        sessionId: session.id,
-        modelConfig: {
-          providerId: modelConfig.providerId,
-          id: modelConfig.id,
-        },
-      });
+      added.push(
+        sessionResponse(session.id, requestedSession.modelConfig, resolvedInput),
+      );
     }
 
     res.json({
       success: true,
       data: {
         batchId,
-        added: added.map((a) => ({
-          id: a.sessionId,
-          modelConfig: a.modelConfig,
-          starterTemplate: starterTemplateId,
-          status: "uninitialized",
-          devServerStatus: "stopped",
-        })),
+        added,
         skippedDuplicates,
       },
     });
@@ -170,7 +190,9 @@ router.post("/batches/:id/sessions", async (req, res) => {
     const errorMessage =
       error instanceof Error ? error.message : "Unknown error";
     console.error("Failed to add batch sessions:", errorMessage);
-    res.status(500).json({ success: false, error: errorMessage });
+    res
+      .status(getRequestErrorStatus(errorMessage))
+      .json({ success: false, error: errorMessage });
   }
 });
 

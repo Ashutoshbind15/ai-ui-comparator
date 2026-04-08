@@ -32,7 +32,7 @@ export default function RunsLayout() {
     null,
   );
 
-  const { data: batches, refetch: refetchBatches } = useBatches();
+  const { data: batches } = useBatches();
   const { data: selectedBatch } = useBatch(batchId);
   const { data: runningSessions } = useRunningSessions();
   const deleteBatch = useDeleteBatch();
