@@ -42,7 +42,7 @@ export function SessionInfoView({
         className={cn(
           "flex flex-col min-h-0 w-full",
           session.status === "prompting" && progressSteps.length > 0
-            ? "flex-1"
+            ? "flex-1 overflow-hidden"
             : "p-8 text-center items-center justify-center",
         )}
       >
@@ -73,7 +73,7 @@ export function SessionInfoView({
             </div>
           ) : (
             <ul
-              className="flex flex-col gap-4 overflow-y-auto overflow-x-hidden px-4 py-4 min-h-0 flex-1 w-full"
+              className="flex flex-col gap-4 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-4 min-h-0 flex-1 w-full"
               aria-live="polite"
               aria-label="Agent progress"
             >

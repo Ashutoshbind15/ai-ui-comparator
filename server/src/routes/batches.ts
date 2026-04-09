@@ -3,6 +3,8 @@ import {
   createBatch,
   createAgentInputSet,
   createSession,
+  type BatchRecord,
+  type BatchSessionRecord,
   getAllBatches,
   getBatchById,
   getSessionsByBatchId,
@@ -38,6 +40,19 @@ type CreatedSessionInput = {
   starterTemplate: StarterTemplateId;
 };
 
+function toApiSession(
+  batch: Pick<BatchRecord, "id" | "name">,
+  session: BatchSessionRecord,
+) {
+  return {
+    ...session,
+    batchId: batch.id,
+    batchName: batch.name,
+    port: getSessionPort(session.id),
+    devServerStatus: getDevServerStatus(session.id),
+  };
+}
+
 async function resolveSessionInput(
   sessionDefinition: SessionDefinition,
 ): Promise<CreatedSessionInput> {
@@ -61,20 +76,45 @@ async function resolveSessionInput(
 }
 
 function sessionResponse(
+  batch: Pick<BatchRecord, "id" | "name">,
   sessionId: number,
   modelConfig: { providerId: string; id: string },
   resolvedInput: CreatedSessionInput,
 ) {
-  return {
+  return toApiSession(batch, {
     id: sessionId,
-    modelConfig,
     agentInputSetId: resolvedInput.agentInputSetId,
+    opencodeSessionId: null,
+    batchId: batch.id,
+    batchName: batch.name,
+    modelId: modelConfig.id,
+    providerId: modelConfig.providerId,
     promptId: resolvedInput.promptId,
     promptTitle: resolvedInput.promptTitle,
     promptText: resolvedInput.promptText,
     starterTemplate: resolvedInput.starterTemplate,
     status: "uninitialized" as const,
-    devServerStatus: "stopped" as const,
+    error: null,
+  });
+}
+
+function batchResponse(batch: BatchRecord) {
+  return {
+    ...batch,
+    sessions: batch.sessions.map((session) => toApiSession(batch, session)),
+  };
+}
+
+function duplicateKeyForRequest(sessionDefinition: SessionDefinition) {
+  return `${sessionDefinition.modelConfig.providerId}\0${sessionDefinition.modelConfig.id}\0${sessionDefinition.promptId}\0${sessionDefinition.starterTemplate}`;
+}
+
+function skippedDuplicateResponse(sessionDefinition: SessionDefinition) {
+  return {
+    providerId: sessionDefinition.modelConfig.providerId,
+    modelId: sessionDefinition.modelConfig.id,
+    promptId: sessionDefinition.promptId,
+    starterTemplate: sessionDefinition.starterTemplate,
   };
 }
 
@@ -102,7 +142,7 @@ router.post("/batches", async (req, res) => {
         resolvedInput.agentInputSetId,
       );
       createdSessions.push(
-        sessionResponse(session.id, requestedSession.modelConfig, resolvedInput),
+        sessionResponse(batch, session.id, requestedSession.modelConfig, resolvedInput),
       );
     }
 
@@ -141,32 +181,27 @@ router.post("/batches/:id/sessions", async (req, res) => {
 
     const existing = new Set(
       batch.sessions.map(
-        (s) =>
-          `${s.providerId}\0${s.modelId}\0${s.promptId}\0${s.starterTemplate}`,
+        (s) => `${s.providerId}\0${s.modelId}\0${s.promptId}\0${s.starterTemplate}`,
       ),
     );
 
     const skippedDuplicates: Array<{
       providerId: string;
-      id: string;
+      modelId: string;
       promptId: number;
       starterTemplate: StarterTemplateId;
     }> = [];
     const added: ReturnType<typeof sessionResponse>[] = [];
 
     for (const requestedSession of requestedSessions) {
-      const resolvedInput = await resolveSessionInput(requestedSession);
-      const key = `${requestedSession.modelConfig.providerId}\0${requestedSession.modelConfig.id}\0${resolvedInput.promptId}\0${resolvedInput.starterTemplate}`;
-      if (existing.has(key)) {
-        skippedDuplicates.push({
-          providerId: requestedSession.modelConfig.providerId,
-          id: requestedSession.modelConfig.id,
-          promptId: resolvedInput.promptId,
-          starterTemplate: resolvedInput.starterTemplate,
-        });
+      const duplicateKey = duplicateKeyForRequest(requestedSession);
+      if (existing.has(duplicateKey)) {
+        skippedDuplicates.push(skippedDuplicateResponse(requestedSession));
         continue;
       }
-      existing.add(key);
+
+      const resolvedInput = await resolveSessionInput(requestedSession);
+      existing.add(duplicateKey);
       const session = await createSession(
         requestedSession.modelConfig.providerId,
         requestedSession.modelConfig.id,
@@ -174,7 +209,7 @@ router.post("/batches/:id/sessions", async (req, res) => {
         resolvedInput.agentInputSetId,
       );
       added.push(
-        sessionResponse(session.id, requestedSession.modelConfig, resolvedInput),
+        sessionResponse(batch, session.id, requestedSession.modelConfig, resolvedInput),
       );
     }
 
@@ -328,14 +363,7 @@ router.get("/batches/:id", async (req, res) => {
     }
     res.json({
       success: true,
-      data: {
-        ...batch,
-        sessions: batch.sessions.map((s) => ({
-          ...s,
-          port: getSessionPort(s.id),
-          devServerStatus: getDevServerStatus(s.id),
-        })),
-      },
+      data: batchResponse(batch),
     });
   } catch (error) {
     const errorMessage =

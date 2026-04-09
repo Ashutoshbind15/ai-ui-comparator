@@ -37,7 +37,7 @@ export function BatchSelector({
           <SelectValue placeholder="Select a batch..." />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={BATCH_SELECT_ALL}>All running sessions</SelectItem>
+          <SelectItem value={BATCH_SELECT_ALL}>Active sessions</SelectItem>
           {batches.map((batch) => (
             <SelectItem key={batch.id} value={batch.id.toString()}>
               {batch.name} ({batch.sessionCount ?? 0} sessions)

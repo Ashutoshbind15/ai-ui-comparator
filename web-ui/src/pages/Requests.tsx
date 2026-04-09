@@ -317,111 +317,97 @@ export default function Requests() {
     }
   };
 
-  const handleStartComparison = async () => {
-    if (comparisonMode === "many-models") {
-      if (!selectedStarterId || selectedModels.length === 0) return;
+  const resolveManyModelsPromptId = async () => {
+    if (isCustomPrompt) {
+      if (!customPromptTitle.trim() || !customPromptText.trim()) {
+        throw new Error("Add a title and prompt text, or choose a saved prompt");
+      }
 
-      let promptId: number | undefined;
-      if (isCustomPrompt) {
-        if (!customPromptTitle.trim() || !customPromptText.trim()) {
-          toast.error("Add a title and prompt text, or choose a saved prompt");
-          return;
-        }
+      const saved = await createPrompt.mutateAsync({
+        title: customPromptTitle.trim(),
+        description: customPromptText.trim(),
+      });
+      setSelectedPromptId(saved.id.toString());
+      setCustomPromptTitle("");
+      setCustomPromptText("");
+      return saved.id;
+    }
+
+    if (!selectedPromptId || !currentPromptText.trim()) {
+      throw new Error("Choose a prompt before starting the comparison");
+    }
+
+    const parsed = Number.parseInt(selectedPromptId, 10);
+    if (Number.isNaN(parsed)) {
+      throw new Error("Could not resolve prompt");
+    }
+
+    return parsed;
+  };
+
+  const buildManyModelsSessions = (
+    promptId: number,
+  ): SessionDefinitionPayload[] => {
+    return selectedModels.map((model) => ({
+      modelConfig: {
+        id: model.modelId,
+        providerId: model.providerId,
+      },
+      promptId,
+      starterTemplate: selectedStarterId,
+    }));
+  };
+
+  const buildManyInputsSessions = async (): Promise<SessionDefinitionPayload[]> => {
+    if (!selectedSingleModel) {
+      throw new Error("Choose one model to compare across inputs");
+    }
+
+    const sessions: SessionDefinitionPayload[] = [];
+
+    for (const draft of inputDrafts) {
+      let promptId: number;
+      if (isInputDraftCustom(draft)) {
+        const saved = await createPrompt.mutateAsync({
+          title: draft.customPromptTitle.trim(),
+          description: draft.customPromptText.trim(),
+        });
+        promptId = saved.id;
       } else {
-        if (!selectedPromptId || !currentPromptText.trim()) return;
-        const parsed = Number.parseInt(selectedPromptId, 10);
-        if (Number.isNaN(parsed)) return;
+        const parsed = Number.parseInt(draft.selectedPromptId, 10);
+        if (Number.isNaN(parsed)) {
+          throw new Error("Could not resolve one of the selected prompts");
+        }
         promptId = parsed;
       }
 
-      setIsSubmitting(true);
-      try {
-        if (isCustomPrompt) {
-          const saved = await createPrompt.mutateAsync({
-            title: customPromptTitle.trim(),
-            description: customPromptText.trim(),
-          });
-          promptId = saved.id;
-          setSelectedPromptId(saved.id.toString());
-          setCustomPromptTitle("");
-          setCustomPromptText("");
-        }
-
-        if (promptId === undefined) {
-          toast.error("Could not resolve prompt");
-          return;
-        }
-
-        const resolvedPromptId = promptId;
-        const sessions: SessionDefinitionPayload[] = selectedModels.map(
-          (model) => ({
-            modelConfig: {
-              id: model.modelId,
-              providerId: model.providerId,
-            },
-            promptId: resolvedPromptId,
-            starterTemplate: selectedStarterId,
-          }),
-        );
-
-        const created = await createBatch.mutateAsync({ sessions });
-        toast.success("Batch created successfully!");
-        navigate(`/runs/${created.batchId}`);
-      } catch (error) {
-        console.error("Error creating batch:", error);
-        toast.error("Error creating batch. Please try again.");
-      } finally {
-        setIsSubmitting(false);
+      const starterTemplate = getEffectiveStarterId(draft.starterTemplateId);
+      if (!starterTemplate) {
+        throw new Error("Choose a starter template for every input");
       }
-      return;
+
+      sessions.push({
+        modelConfig: {
+          id: selectedSingleModel.modelId,
+          providerId: selectedSingleModel.providerId,
+        },
+        promptId,
+        starterTemplate,
+      });
     }
 
-    if (!selectedSingleModel) {
-      toast.error("Choose one model to compare across inputs");
-      return;
-    }
+    return sessions;
+  };
 
-    if (inputDrafts.length === 0 || !inputDrafts.every(isInputDraftComplete)) {
-      toast.error("Complete every input before starting the comparison");
-      return;
-    }
+  const startManyModelsComparison = async () => {
+    if (!selectedStarterId || selectedModels.length === 0) return;
 
     setIsSubmitting(true);
     try {
-      const sessions: SessionDefinitionPayload[] = [];
-
-      for (const draft of inputDrafts) {
-        let promptId: number;
-        if (isInputDraftCustom(draft)) {
-          const saved = await createPrompt.mutateAsync({
-            title: draft.customPromptTitle.trim(),
-            description: draft.customPromptText.trim(),
-          });
-          promptId = saved.id;
-        } else {
-          const parsed = Number.parseInt(draft.selectedPromptId, 10);
-          if (Number.isNaN(parsed)) {
-            throw new Error("Could not resolve one of the selected prompts");
-          }
-          promptId = parsed;
-        }
-
-        const starterTemplate = getEffectiveStarterId(draft.starterTemplateId);
-        if (!starterTemplate) {
-          throw new Error("Choose a starter template for every input");
-        }
-
-        sessions.push({
-          modelConfig: {
-            id: selectedSingleModel.modelId,
-            providerId: selectedSingleModel.providerId,
-          },
-          promptId,
-          starterTemplate,
-        });
-      }
-
-      const created = await createBatch.mutateAsync({ sessions });
+      const promptId = await resolveManyModelsPromptId();
+      const created = await createBatch.mutateAsync({
+        sessions: buildManyModelsSessions(promptId),
+      });
       toast.success("Batch created successfully!");
       navigate(`/runs/${created.batchId}`);
     } catch (error) {
@@ -434,6 +420,45 @@ export default function Requests() {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const startManyInputsComparison = async () => {
+    if (!selectedSingleModel) {
+      toast.error("Choose one model to compare across inputs");
+      return;
+    }
+
+    if (inputDrafts.length === 0 || !inputDrafts.every(isInputDraftComplete)) {
+      toast.error("Complete every input before starting the comparison");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const created = await createBatch.mutateAsync({
+        sessions: await buildManyInputsSessions(),
+      });
+      toast.success("Batch created successfully!");
+      navigate(`/runs/${created.batchId}`);
+    } catch (error) {
+      console.error("Error creating batch:", error);
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Error creating batch. Please try again.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleStartComparison = async () => {
+    if (comparisonMode === "many-models") {
+      await startManyModelsComparison();
+      return;
+    }
+
+    await startManyInputsComparison();
   };
 
   const isLoading = modelsLoading || promptsLoading || startersLoading;
@@ -477,7 +502,7 @@ export default function Requests() {
         </h1>
         <p className="text-muted-foreground text-sm">
           {comparisonMode === "many-models"
-            ? "Compare many models against one session input."
+            ? "Compare multiple models on the same session input."
             : "Compare one model across multiple prompt and starter variants."}
         </p>
       </div>

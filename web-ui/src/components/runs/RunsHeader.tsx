@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Info, Loader2, Play, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -33,56 +33,17 @@ export function RunsHeader({
   runBatchPending,
 }: RunsHeaderProps) {
   const [addModelsOpen, setAddModelsOpen] = useState(false);
-
-  const sessionInputs = useMemo(() => {
-    const byKey = new Map<
-      string,
-      {
-        promptId: number;
-        promptTitle: string;
-        promptText: string;
-        starterTemplate: string;
-        sessionCount: number;
-      }
-    >();
-
-    for (const session of selectedBatch?.sessions ?? []) {
-      const key = `${session.promptId}\0${session.starterTemplate}`;
-      const existing = byKey.get(key);
-      if (existing) {
-        existing.sessionCount += 1;
-        continue;
-      }
-
-      byKey.set(key, {
-        promptId: session.promptId,
-        promptTitle: session.promptTitle,
-        promptText: session.promptText,
-        starterTemplate: session.starterTemplate,
-        sessionCount: 1,
-      });
-    }
-
-    return [...byKey.values()];
-  }, [selectedBatch?.sessions]);
-
-  const hasPromptInfo = sessionInputs.length > 0;
+  const summary = selectedBatch?.summary;
+  const sessionInputs = summary?.inputGroups ?? [];
   const singleInput = sessionInputs.length === 1 ? sessionInputs[0] : null;
-  const modelCount = useMemo(() => {
-    const keys = new Set(
-      (selectedBatch?.sessions ?? []).map(
-        (session) => `${session.providerId}\0${session.modelId}`,
-      ),
-    );
-    return keys.size;
-  }, [selectedBatch?.sessions]);
-  const comparisonLabel =
-    modelCount > 1 && sessionInputs.length === 1
-      ? "Model vs model"
-      : modelCount === 1 && sessionInputs.length > 1
-        ? "Input vs input"
-        : modelCount > 1 && sessionInputs.length > 1
-          ? "Mixed batch"
+  const canAddModels = sessionInputs.length === 1;
+  const batchKindLabel =
+    summary?.kind === "single_input_many_models"
+      ? "Multiple models, one input"
+      : summary?.kind === "single_model_many_inputs"
+        ? "One model, multiple inputs"
+        : summary?.kind === "mixed"
+          ? "Mixed configuration"
           : null;
 
   return (
@@ -96,7 +57,7 @@ export function RunsHeader({
             />
           )}
 
-          {hasPromptInfo && (
+          {summary && sessionInputs.length > 0 && (
             <Popover>
               <PopoverTrigger asChild>
                 <Button
@@ -172,9 +133,9 @@ export function RunsHeader({
             </Popover>
           )}
 
-          {comparisonLabel && (
+          {batchKindLabel && (
             <Badge variant="outline" className="text-[10px] uppercase tracking-wide">
-              {comparisonLabel}
+              {batchKindLabel}
             </Badge>
           )}
         </div>
@@ -186,6 +147,12 @@ export function RunsHeader({
               size="sm"
               className="gap-1.5"
               onClick={() => setAddModelsOpen(true)}
+              disabled={!canAddModels}
+              title={
+                canAddModels
+                  ? undefined
+                  : "Add models is only available for single-input batches"
+              }
             >
               <Plus className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Add models</span>
@@ -233,6 +200,7 @@ export function RunsHeader({
           onOpenChange={setAddModelsOpen}
           batchId={selectedBatchId}
           existingSessions={selectedBatch?.sessions ?? []}
+          inputGroup={singleInput}
         />
       )}
     </>

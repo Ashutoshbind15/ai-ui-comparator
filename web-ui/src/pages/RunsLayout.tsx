@@ -1,10 +1,9 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Outlet, useNavigate, useParams } from "react-router";
 import {
   useBatches,
   useBatch,
-  useRunningSessions,
   useDeleteSession,
   useDeleteBatch,
   useRunBatch,
@@ -34,24 +33,15 @@ export default function RunsLayout() {
 
   const { data: batches } = useBatches();
   const { data: selectedBatch } = useBatch(batchId);
-  const { data: runningSessions } = useRunningSessions();
   const deleteBatch = useDeleteBatch();
   const deleteSession = useDeleteSession();
   const runBatch = useRunBatch();
   const navigate = useNavigate();
 
-  const runnableSessions = useMemo(() => {
-    if (batchId !== null && selectedBatch?.sessions) {
-      return selectedBatch.sessions.filter(
-        (s) => s.status === "uninitialized" || s.status === "setup_failed",
-      );
-    }
-    return (
-      runningSessions?.filter(
-        (s) => s.status === "uninitialized" || s.status === "setup_failed",
-      ) ?? []
-    );
-  }, [batchId, selectedBatch?.sessions, runningSessions]);
+  const runnableCount =
+    selectedBatch?.sessions.filter(
+      (s) => s.status === "uninitialized" || s.status === "setup_failed",
+    ).length ?? 0;
 
   function handleRunBatch() {
     if (!batchId) {
@@ -135,7 +125,7 @@ export default function RunsLayout() {
         batches={batches}
         selectedBatchId={batchId}
         selectedBatch={selectedBatch ?? undefined}
-        runnableCount={runnableSessions.length}
+        runnableCount={runnableCount}
         onRunBatch={handleRunBatch}
         runBatchPending={runBatch.isPending}
         onDeleteBatch={batchId ? requestDeleteBatch : () => {}}

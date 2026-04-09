@@ -16,6 +16,34 @@ export type SessionStatus =
 
 export type DevServerStatus = "stopped" | "starting" | "running" | "error";
 
+export type BatchKind =
+  | "empty"
+  | "single_session"
+  | "single_input_many_models"
+  | "single_model_many_inputs"
+  | "mixed";
+
+export interface BatchInputGroup {
+  promptId: number;
+  promptTitle: string;
+  promptText: string;
+  starterTemplate: string;
+  sessionCount: number;
+}
+
+export interface BatchModelGroup {
+  providerId: string;
+  modelId: string;
+  sessionCount: number;
+}
+
+export interface BatchSummary {
+  kind: BatchKind;
+  inputGroups: BatchInputGroup[];
+  models: BatchModelGroup[];
+}
+
+/** Canonical session contract shared by batch create/add/read and running-session APIs. */
 export interface Session {
   id: number;
   batchId: number | null;
@@ -46,6 +74,7 @@ export interface Batch {
   name: string | null;
   createdAt: string;
   sessions: Session[];
+  summary: BatchSummary;
 }
 
 export interface ModelConfig {
@@ -278,17 +307,7 @@ export const useBatch = (batchId: number | null) => {
 
 export type CreateBatchResponse = {
   batchId: number;
-  sessions: {
-    id: number;
-    modelConfig: { providerId: string; id: string };
-    agentInputSetId: number;
-    promptId: number;
-    promptTitle: string;
-    promptText: string;
-    starterTemplate: string;
-    status: string;
-    devServerStatus: string;
-  }[];
+  sessions: Session[];
 };
 
 export type SessionDefinitionPayload = {
@@ -318,24 +337,22 @@ export const useCreateBatch = () => {
 
 export type AddBatchSessionsResponse = {
   batchId: number;
-  added: {
-    id: number;
-    modelConfig: { providerId: string; id: string };
-    agentInputSetId: number;
-    promptId: number;
-    promptTitle: string;
-    promptText: string;
-    starterTemplate: string;
-    status: string;
-    devServerStatus: string;
-  }[];
+  added: Session[];
   skippedDuplicates: {
     providerId: string;
-    id: string;
+    modelId: string;
     promptId: number;
     starterTemplate: string;
   }[];
 };
+
+async function invalidateRunsQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["batches"] }),
+    queryClient.invalidateQueries({ queryKey: ["sessions"] }),
+    queryClient.invalidateQueries({ queryKey: ["ports"] }),
+  ]);
+}
 
 export const useAddBatchSessions = () => {
   const queryClient = useQueryClient();
@@ -358,9 +375,8 @@ export const useAddBatchSessions = () => {
       throw new Error(data.error);
     },
     onSuccess: (_data, vars) => {
-      queryClient.invalidateQueries({ queryKey: ["batches"] });
       queryClient.invalidateQueries({ queryKey: ["batches", vars.batchId] });
-      queryClient.invalidateQueries({ queryKey: ["sessions"] });
+      invalidateRunsQueries(queryClient);
     },
   });
 };
@@ -408,10 +424,8 @@ export const useRunBatch = () => {
       }
     },
     onSuccess: (_data, batchId) => {
-      queryClient.invalidateQueries({ queryKey: ["batches"] });
       queryClient.invalidateQueries({ queryKey: ["batches", batchId] });
-      queryClient.invalidateQueries({ queryKey: ["sessions"] });
-      queryClient.invalidateQueries({ queryKey: ["ports"] });
+      invalidateRunsQueries(queryClient);
     },
   });
 };
@@ -486,9 +500,7 @@ export const useRunSession = () => {
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["sessions"] });
-      queryClient.invalidateQueries({ queryKey: ["batches"] });
-      queryClient.invalidateQueries({ queryKey: ["ports"] });
+      invalidateRunsQueries(queryClient);
     },
   });
 };
@@ -507,9 +519,7 @@ export const useStartDevServer = () => {
       throw new Error(data.error);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["sessions"] });
-      queryClient.invalidateQueries({ queryKey: ["batches"] });
-      queryClient.invalidateQueries({ queryKey: ["ports"] });
+      invalidateRunsQueries(queryClient);
     },
   });
 };
@@ -528,9 +538,7 @@ export const useStopDevServer = () => {
       throw new Error(data.error);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["sessions"] });
-      queryClient.invalidateQueries({ queryKey: ["batches"] });
-      queryClient.invalidateQueries({ queryKey: ["ports"] });
+      invalidateRunsQueries(queryClient);
     },
   });
 };
@@ -551,9 +559,7 @@ export const useDeleteSession = () => {
       throw new Error(data.error);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["batches"] });
-      queryClient.invalidateQueries({ queryKey: ["sessions"] });
-      queryClient.invalidateQueries({ queryKey: ["ports"] });
+      invalidateRunsQueries(queryClient);
     },
   });
 };
@@ -573,9 +579,7 @@ export const useDeleteBatch = () => {
       throw new Error(data.error);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["batches"] });
-      queryClient.invalidateQueries({ queryKey: ["sessions"] });
-      queryClient.invalidateQueries({ queryKey: ["ports"] });
+      invalidateRunsQueries(queryClient);
     },
   });
 };
@@ -629,9 +633,7 @@ export const useTerminatePort = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["devtools"] });
-      queryClient.invalidateQueries({ queryKey: ["ports"] });
-      queryClient.invalidateQueries({ queryKey: ["sessions"] });
-      queryClient.invalidateQueries({ queryKey: ["batches"] });
+      invalidateRunsQueries(queryClient);
     },
   });
 };

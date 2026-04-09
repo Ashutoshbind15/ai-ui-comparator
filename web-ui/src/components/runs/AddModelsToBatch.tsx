@@ -5,13 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -21,6 +14,7 @@ import {
 import {
   useModels,
   useAddBatchSessions,
+  type BatchInputGroup,
   type ModelConfig,
   type Session,
 } from "@/hooks/queries";
@@ -31,6 +25,7 @@ export type AddModelsToBatchDialogProps = {
   onOpenChange: (open: boolean) => void;
   batchId: number;
   existingSessions: Session[];
+  inputGroup: BatchInputGroup | null;
 };
 
 export function AddModelsToBatchDialog({
@@ -38,69 +33,29 @@ export function AddModelsToBatchDialog({
   onOpenChange,
   batchId,
   existingSessions,
+  inputGroup,
 }: AddModelsToBatchDialogProps) {
   const [modelSearch, setModelSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [picked, setPicked] = useState<
     { modelId: string; providerId: string }[]
   >([]);
-  const [selectedInputKey, setSelectedInputKey] = useState<string | undefined>(
-    undefined,
-  );
 
   const { data: modelsData } = useModels();
   const addSessions = useAddBatchSessions();
 
-  const inputOptions = useMemo(() => {
-    const byId = new Map<
-      string,
-      {
-        key: string;
-        promptId: number;
-        promptTitle: string;
-        promptText: string;
-        starterTemplate: string;
-      }
-    >();
-
-    for (const session of existingSessions) {
-      const key = `${session.promptId}\0${session.starterTemplate}`;
-      if (!byId.has(key)) {
-        byId.set(key, {
-          key,
-          promptId: session.promptId,
-          promptTitle: session.promptTitle,
-          promptText: session.promptText,
-          starterTemplate: session.starterTemplate,
-        });
-      }
-    }
-
-    return [...byId.values()];
-  }, [existingSessions]);
-
-  const selectedInput = useMemo(() => {
-    const effectiveInputKey =
-      selectedInputKey && inputOptions.some((option) => option.key === selectedInputKey)
-        ? selectedInputKey
-        : inputOptions[0]?.key;
-
-    if (!effectiveInputKey) return null;
-    return inputOptions.find((option) => option.key === effectiveInputKey) ?? null;
-  }, [inputOptions, selectedInputKey]);
-
   const inBatchKeys = useMemo(() => {
-    if (!selectedInput) return new Set<string>();
+    if (!inputGroup) return new Set<string>();
     return new Set(
       existingSessions
         .filter(
           (session) =>
-            session.promptId === selectedInput.promptId &&
-            session.starterTemplate === selectedInput.starterTemplate,
+            session.promptId === inputGroup.promptId &&
+            session.starterTemplate === inputGroup.starterTemplate,
         )
         .map((session) => `${session.providerId}\0${session.modelId}`),
     );
-  }, [existingSessions, selectedInput]);
+  }, [existingSessions, inputGroup]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedSearch(modelSearch), 200);
@@ -135,7 +90,7 @@ export function AddModelsToBatchDialog({
   }
 
   async function handleAdd() {
-    if (picked.length === 0 || !selectedInput) return;
+    if (picked.length === 0 || !inputGroup) return;
     try {
       const result = await addSessions.mutateAsync({
         batchId,
@@ -144,8 +99,8 @@ export function AddModelsToBatchDialog({
             providerId: p.providerId,
             id: p.modelId,
           },
-          promptId: selectedInput.promptId,
-          starterTemplate: selectedInput.starterTemplate,
+          promptId: inputGroup.promptId,
+          starterTemplate: inputGroup.starterTemplate,
         })),
       });
       const n = result.added.length;
@@ -162,7 +117,6 @@ export function AddModelsToBatchDialog({
       setPicked([]);
       setModelSearch("");
       setDebouncedSearch("");
-      setSelectedInputKey(undefined);
       onOpenChange(false);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to add models");
@@ -174,7 +128,6 @@ export function AddModelsToBatchDialog({
       setPicked([]);
       setModelSearch("");
       setDebouncedSearch("");
-      setSelectedInputKey(undefined);
     }
     onOpenChange(nextOpen);
   }
@@ -185,39 +138,24 @@ export function AddModelsToBatchDialog({
         <DialogHeader>
           <DialogTitle>Add models to batch</DialogTitle>
           <DialogDescription>
-            Choose which existing session input these new models should use.
+            Reuse the batch's shared prompt and starter template for more models.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3">
           <div className="space-y-2">
-            <Label htmlFor="add-model-input-set">Session input</Label>
-            {inputOptions.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                This batch has no reusable session inputs yet.
-              </p>
+            <Label>Session input</Label>
+            {inputGroup ? (
+              <div className="rounded-md border px-3 py-2 text-sm">
+                <div className="font-medium">{inputGroup.promptTitle}</div>
+                <div className="text-xs text-muted-foreground">
+                  {inputGroup.starterTemplate}
+                </div>
+              </div>
             ) : (
-              <Select
-                value={
-                  selectedInput ? selectedInput.key : selectedInputKey
-                }
-                onValueChange={setSelectedInputKey}
-                disabled={addSessions.isPending}
-              >
-                <SelectTrigger id="add-model-input-set">
-                  <SelectValue placeholder="Choose an input set" />
-                </SelectTrigger>
-                <SelectContent>
-                  {inputOptions.map((option) => (
-                    <SelectItem
-                      key={option.key}
-                      value={option.key}
-                    >
-                      {option.promptTitle} · {option.starterTemplate}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <p className="text-sm text-muted-foreground">
+                Add models is only available for batches with one shared input.
+              </p>
             )}
           </div>
 
@@ -301,7 +239,7 @@ export function AddModelsToBatchDialog({
               disabled={
                 picked.length === 0 ||
                 addSessions.isPending ||
-                !selectedInput
+                !inputGroup
               }
             >
               {addSessions.isPending ? (
