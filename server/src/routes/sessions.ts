@@ -56,7 +56,7 @@ async function runAgentSessionWithDevServer(
   starterTemplate: StarterTemplateId,
 ) {
   try {
-    await configureSubDirectory(codePath, starterTemplate);
+    await configureSubDirectory(codePath, sessionId, starterTemplate);
 
     const opencodeSession = await createOpencodeSession(
       opencodeClient,
