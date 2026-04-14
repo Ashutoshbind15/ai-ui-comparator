@@ -1,7 +1,8 @@
 import type { OpencodeClient } from "@opencode-ai/sdk";
+import { createHash } from "crypto";
 import fs from "fs";
 import path from "path";
-import { spawn, execSync } from "child_process";
+import { spawn } from "child_process";
 import { getSession } from "./data/access";
 import {
   type StarterTemplateId,
@@ -114,9 +115,24 @@ const runCommand = async (
   }
 };
 
+function buildOpencodeProjectId(projectDir: string): string {
+  return createHash("sha1").update(path.resolve(projectDir)).digest("hex");
+}
+
+async function writeOpencodeProjectId(projectDir: string): Promise<void> {
+  // Opencode reads `.git/opencode` before falling back to git history.
+  // This keeps sibling session repos distinct even if their initial commits match.
+  await fs.promises.writeFile(
+    path.join(projectDir, ".git", "opencode"),
+    buildOpencodeProjectId(projectDir),
+    "utf8",
+  );
+}
+
 /** `absoluteProjectDir` must be an absolute path under SESSION_WORK_ROOT. */
 export const configureSubDirectory = async (
   absoluteProjectDir: string,
+  sessionId: number,
   starterTemplateId: StarterTemplateId,
 ) => {
   const projectDir = path.resolve(absoluteProjectDir);
@@ -144,10 +160,11 @@ export const configureSubDirectory = async (
 
   // Isolate from parent git repo so opencode treats this as its own project
   await runCommand("git", ["init"], projectDir);
+  await writeOpencodeProjectId(projectDir);
   await runCommand("git", ["add", "."], projectDir);
   await runCommand(
     "git",
-    ["commit", "-m", "initial", "--allow-empty"],
+    ["commit", "-m", `initial session ${sessionId}`, "--allow-empty"],
     projectDir,
     {
       ...process.env,
