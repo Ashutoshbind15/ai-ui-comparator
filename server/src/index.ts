@@ -8,6 +8,7 @@ import sessionsRoutes from "./routes/sessions";
 import promptLibRoutes from "./routes/promptLib";
 import eventsRoutes from "./routes/events";
 import devtoolsRoutes from "./routes/devtools";
+import { ensureCodeRunnerImageBuilt } from "./docker";
 
 const app = express();
 app.use(express.json());
@@ -29,6 +30,17 @@ try {
 } catch (err) {
   console.error(
     "[sessions] Invalid SESSION_WORK_ROOT:",
+    err instanceof Error ? err.message : err,
+  );
+  process.exit(1);
+}
+
+try {
+  await ensureCodeRunnerImageBuilt();
+  console.log("[coderunner] Docker image build finished (tag: coderunner)");
+} catch (err) {
+  console.error(
+    "[coderunner] Failed to build Docker image — container runs require a working Docker daemon and this image:",
     err instanceof Error ? err.message : err,
   );
   process.exit(1);
