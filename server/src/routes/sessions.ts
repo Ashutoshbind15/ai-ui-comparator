@@ -1,14 +1,12 @@
 import { Router } from "express";
+import { configureSubDirectory } from "../utils";
 import {
-  configureSubDirectory,
-  createOpencodeSession,
-  promptAsync,
-} from "../utils";
-import { opencodeClient } from "../lib";
-import { type StarterTemplateId, parseStarterTemplateId } from "../starters";
+  type StarterTemplateId,
+  getStarterSystemPrompt,
+  parseStarterTemplateId,
+} from "../starters";
 import {
   updateSessionStatus,
-  setOpencodeSessionId,
   getSession,
   getSessionsByIds,
   deleteSessionAfterCleanup,
@@ -22,7 +20,7 @@ import {
   getActiveSessionIds,
 } from "../dev-server-registry";
 import { sessionEventManager } from "../events";
-import { getLatestAssistantMessageError } from "../opencode-errors";
+import { createAgent } from "../agent/agent";
 import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
 import { resolveSessionAbsolutePath } from "../session-paths";
 import { parseWithSchema } from "../validation/http";
@@ -58,52 +56,29 @@ async function runAgentSessionWithDevServer(
   try {
     await configureSubDirectory(codePath, sessionId, starterTemplate);
 
-    const opencodeSession = await createOpencodeSession(
-      opencodeClient,
-      codePath,
-    );
-    if (opencodeSession.error) {
-      await updateSessionStatus(
-        sessionId,
-        "setup_failed",
-        `Failed to create opencode session: ${opencodeSession.error}`,
-      );
-      return;
-    }
+    const agent = createAgent({
+      workingDir: codePath,
+      modelId: modelConfig.id,
+      systemPrompt: getStarterSystemPrompt(starterTemplate),
+    });
 
-    await setOpencodeSessionId(sessionId, opencodeSession.data.id);
     await updateSessionStatus(sessionId, "ready");
     await updateSessionStatus(sessionId, "prompting");
 
-    sessionEventManager.startListening(sessionId, codePath);
+    sessionEventManager.startListening(sessionId, agent);
 
     let streamEndMessage = "Session completed";
     try {
-      // Fire the async prompt — returns immediately (204 No Content).
-      await promptAsync(
-        opencodeClient,
-        opencodeSession.data.id,
-        message,
-        modelConfig.id,
-        modelConfig.providerId,
-        codePath,
-        starterTemplate,
-      );
+      // Drive the agent through the full prompt turn. The promise resolves
+      // once the agent has emitted `agent_end` and all listeners have
+      // settled. Failures are surfaced either by a rejection here or by
+      // `agent.state.errorMessage`, captured in sessionEventManager.
+      await agent.prompt(message);
 
-      // Wait for the agent to finish by observing the SSE event stream
-      // (busy → idle transition).  Default timeout: 30 minutes.
-      await sessionEventManager.waitForCompletion(sessionId);
-
-      const assistantError =
-        sessionEventManager.getSessionFailure(sessionId) ??
-        (await getLatestAssistantMessageError(
-          opencodeClient,
-          opencodeSession.data.id,
-          codePath,
-        ));
-      if (assistantError) {
-        streamEndMessage = `Session failed: ${assistantError}`;
-        throw new Error(assistantError);
+      const failure = sessionEventManager.getSessionFailure(sessionId);
+      if (failure) {
+        streamEndMessage = `Session failed: ${failure}`;
+        throw new Error(failure);
       }
     } catch (error) {
       streamEndMessage = `Session failed: ${

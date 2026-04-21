@@ -54,14 +54,25 @@ const mutex = new Mutex();
 
 // ── Internal helpers ─────────────────────────────────────────────────────────
 
-/** Try to bind to a port -- returns true when the port is genuinely free. */
-function isPortFreeOnOS(port: number): Promise<boolean> {
+/** Try to bind to `host:port` -- returns true when that interface is free. */
+function canBind(host: string, port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const srv = net.createServer();
     srv.once("error", () => resolve(false));
     srv.once("listening", () => srv.close(() => resolve(true)));
-    srv.listen(port, "0.0.0.0");
+    srv.listen(port, host);
   });
+}
+
+/**
+ * A port is only considered free if both the wildcard and loopback interfaces
+ * accept a fresh bind. Vite binds on `127.0.0.1`, so a process listening only
+ * there would be missed by a `0.0.0.0` probe alone (that's what bit us).
+ */
+async function isPortFreeOnOS(port: number): Promise<boolean> {
+  if (!(await canBind("0.0.0.0", port))) return false;
+  if (!(await canBind("127.0.0.1", port))) return false;
+  return true;
 }
 
 /** Find the first port in the range that is unclaimed AND free on the OS. */

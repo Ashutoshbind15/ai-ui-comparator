@@ -7,11 +7,11 @@ import { sessionEventsParamsSchema } from "../validation/schemas";
 const router: Router = Router();
 
 /**
- * SSE endpoint — streams real-time opencode events for a session.
+ * SSE endpoint — streams real-time agent events for a session.
  *
  * The client connects via EventSource and receives events like:
- *   event: status
- *   data: {"message":"Thinking...","timestamp":1711468800000}
+ *   event: tool
+ *   data: {"message":"Using tool: read_file","timestamp":1711468800000}
  */
 router.get("/data/:sessionId", async (req, res) => {
   const params = parseWithSchema(sessionEventsParamsSchema, req.params, res);

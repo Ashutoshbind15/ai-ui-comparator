@@ -1,14 +1,9 @@
-import type { OpencodeClient } from "@opencode-ai/sdk";
 import { createHash } from "crypto";
 import fs from "fs";
 import path from "path";
 import { spawn } from "child_process";
 import { getSession } from "./data/access";
-import {
-  type StarterTemplateId,
-  getStarterSystemPrompt,
-  getStarterTemplate,
-} from "./starters";
+import { type StarterTemplateId, getStarterTemplate } from "./starters";
 import { sessionEventManager } from "./events";
 import { stopDevServer } from "./dev-server-registry";
 import {
@@ -16,73 +11,6 @@ import {
   getBatchRootFromSessionPath,
   resolveSessionPathForDbSession,
 } from "./session-paths";
-
-// ==================== OPENCODE HELPERS ====================
-
-export const createOpencodeSession = async (
-  client: OpencodeClient,
-  directory: string,
-) => {
-  const session = await client.session.create({
-    body: {
-      title: "Client Session",
-    },
-    query: {
-      directory,
-    },
-  });
-
-  return session;
-};
-
-export const getProviders = async (client: OpencodeClient) => {
-  const providers = await client.config.providers();
-  if (providers.error) {
-    throw new Error(providers.error as string);
-  }
-  return providers.data;
-};
-
-/**
- * Fire-and-forget: tell the opencode server to start processing the prompt
- * asynchronously.  This calls `POST /session/{id}/prompt_async` which returns
- * 204 immediately — the actual work is tracked via SSE events.
- */
-export const promptAsync = async (
-  client: OpencodeClient,
-  opencodeSessionId: string,
-  userPrompt: string,
-  modelId: string,
-  providerId: string,
-  finalDirPath: string,
-  starterTemplateId: StarterTemplateId,
-) => {
-  const systemPrompt = getStarterSystemPrompt(starterTemplateId);
-  const response = await client.session.promptAsync({
-    body: {
-      ...(systemPrompt ? { system: systemPrompt } : {}),
-      parts: [
-        {
-          type: "text",
-          text: userPrompt,
-        },
-      ],
-      model: {
-        providerID: providerId,
-        modelID: modelId,
-      },
-    },
-    path: {
-      id: opencodeSessionId,
-    },
-    query: {
-      directory: finalDirPath,
-    },
-  });
-  if (response.error) {
-    throw new Error(response.error.data as string);
-  }
-};
 
 // ==================== FILESYSTEM / PROJECT SETUP ====================
 
@@ -115,18 +43,8 @@ const runCommand = async (
   }
 };
 
-function buildOpencodeProjectId(projectDir: string): string {
+function buildProjectId(projectDir: string): string {
   return createHash("sha1").update(path.resolve(projectDir)).digest("hex");
-}
-
-async function writeOpencodeProjectId(projectDir: string): Promise<void> {
-  // Opencode reads `.git/opencode` before falling back to git history.
-  // This keeps sibling session repos distinct even if their initial commits match.
-  await fs.promises.writeFile(
-    path.join(projectDir, ".git", "opencode"),
-    buildOpencodeProjectId(projectDir),
-    "utf8",
-  );
 }
 
 /** `absoluteProjectDir` must be an absolute path under SESSION_WORK_ROOT. */
@@ -157,23 +75,6 @@ export const configureSubDirectory = async (
   }
 
   await fs.promises.cp(starter.templatePath, projectDir, { recursive: true });
-
-  // Isolate from parent git repo so opencode treats this as its own project
-  await runCommand("git", ["init"], projectDir);
-  await writeOpencodeProjectId(projectDir);
-  await runCommand("git", ["add", "."], projectDir);
-  await runCommand(
-    "git",
-    ["commit", "-m", `initial session ${sessionId}`, "--allow-empty"],
-    projectDir,
-    {
-      ...process.env,
-      GIT_AUTHOR_NAME: "init",
-      GIT_AUTHOR_EMAIL: "init@init",
-      GIT_COMMITTER_NAME: "init",
-      GIT_COMMITTER_EMAIL: "init@init",
-    },
-  );
 
   for (const relativePath of starter.setup.cleanupPaths ?? []) {
     const targetPath = path.join(projectDir, relativePath);

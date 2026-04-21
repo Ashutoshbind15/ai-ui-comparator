@@ -11,3 +11,6 @@ overrides:
   picomatch: ">=4.0.4"
   path-to-regexp: ">=8.4.0"
   brace-expansion: ">=5.0.5"
+
+saveExact: true
+# trustPolicy: no-downgrade

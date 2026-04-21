@@ -14,10 +14,9 @@
   "scripts": {
     "typecheck": "tsc -b",
     "fmt": "prettier . --write",
-    "dev:opencode-server": "pnpm --filter server opencode-server",
     "dev:server": "pnpm --filter server dev",
     "dev:client": "pnpm --filter web-ui dev",
-    "dev:all": "concurrently -n opencode,api,ui -c cyan,magenta,green \"pnpm run dev:opencode-server\" \"pnpm run dev:server\" \"pnpm run dev:client\"",
+    "dev:all": "concurrently -n api,ui -c magenta,green \"pnpm run dev:server\" \"pnpm run dev:client\"",
     "dev:testutil": "pnpm --filter server testutil",
     "db:push": "pnpm --filter server db:push",
     "db:studio": "pnpm --filter server db:studio",
