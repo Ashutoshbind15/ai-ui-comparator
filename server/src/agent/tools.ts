@@ -5,44 +5,60 @@ import path from "node:path";
 
 type AnyAgentTool = AgentTool<any, any>;
 
-function validatePath(workingDir: string, filePath: string): string {
-  const resolved = path.resolve(workingDir, filePath);
+function isPathInside(parentPath: string, childPath: string): boolean {
+  return childPath === parentPath || childPath.startsWith(parentPath + path.sep);
+}
+
+async function validatePath(
+  workingDir: string,
+  filePath: string,
+  options: { allowMissing?: boolean } = {},
+): Promise<string> {
+  const resolvedWorkingDir = path.resolve(workingDir);
+  const resolved = path.resolve(resolvedWorkingDir, filePath);
   if (
-    !resolved.startsWith(path.resolve(workingDir) + path.sep) &&
-    resolved !== path.resolve(workingDir)
+    !isPathInside(resolvedWorkingDir, resolved)
   ) {
     throw new Error(
       `Access denied: path "${filePath}" is outside the working directory`,
     );
   }
+
+  const realWorkingDir = await fs.realpath(resolvedWorkingDir);
+  const relativePath = path.relative(resolvedWorkingDir, resolved);
+  const segments = relativePath === "" ? [] : relativePath.split(path.sep);
+
+  let currentPath = realWorkingDir;
+  for (const segment of segments) {
+    const nextPath = path.join(currentPath, segment);
+    try {
+      const stats = await fs.lstat(nextPath);
+      if (stats.isSymbolicLink()) {
+        throw new Error(
+          `Access denied: path "${filePath}" contains a symbolic link`,
+        );
+      }
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" || !options.allowMissing) {
+        throw error;
+      }
+    }
+    currentPath = nextPath;
+  }
+
+  if (!isPathInside(realWorkingDir, currentPath)) {
+    throw new Error(
+      `Access denied: path "${filePath}" is outside the working directory`,
+    );
+  }
+
   return resolved;
 }
 
 function toRelativePath(workingDir: string, targetPath: string): string {
   const relative = path.relative(workingDir, targetPath);
   return (relative || ".").split(path.sep).join("/");
-}
-
-async function listRelativeEntries(
-  workingDir: string,
-  dirPath: string,
-): Promise<string[]> {
-  const entries = await fs.readdir(dirPath, { withFileTypes: true });
-  const lines = await Promise.all(
-    entries.map(async (entry) => {
-      const entryPath = path.join(dirPath, entry.name);
-      const relativePath = toRelativePath(workingDir, entryPath);
-
-      if (!entry.isDirectory()) {
-        return [relativePath];
-      }
-
-      const children = await listRelativeEntries(workingDir, entryPath);
-      return [`${relativePath}/`, ...children];
-    }),
-  );
-
-  return lines.flat();
 }
 
 const ReadFileParams = Type.Object({
@@ -76,7 +92,11 @@ const EditFileParams = Type.Object({
   ),
 });
 
-const ListDirParams = Type.Object({});
+const ListDirParams = Type.Object({
+  path: Type.Optional(
+    Type.String({ description: "Relative directory path to list" }),
+  ),
+});
 
 export function createTools(workingDir: string): AnyAgentTool[] {
   const absWorkingDir = path.resolve(workingDir);
@@ -85,20 +105,24 @@ export function createTools(workingDir: string): AnyAgentTool[] {
     name: "read_file",
     label: "Read File",
     description:
-      "Read a file's contents using a relative path. Returns file content with line numbers prefixed.",
+      "Read a file's contents using a relative path. Returns raw file content; use offset and limit to read specific line ranges.",
     parameters: ReadFileParams,
     execute: async (_toolCallId, params) => {
-      const filePath = validatePath(absWorkingDir, params.path);
+      const filePath = await validatePath(absWorkingDir, params.path);
       const raw = await fs.readFile(filePath, "utf-8");
       const lines = raw.split("\n");
       const offset = params.offset ?? 1;
       const limit = params.limit ?? lines.length;
       const sliced = lines.slice(offset - 1, offset - 1 + limit);
-      const numbered = sliced
-        .map((line, i) => `${offset + i}: ${line}`)
-        .join("\n");
+      const text = sliced.join("\n");
       return {
-        content: [{ type: "text" as const, text: numbered || "(empty file)" }],
+        content: [
+          {
+            type: "text" as const,
+            text:
+              text || (raw === "" ? "(empty file)" : "(no content in requested range)"),
+          },
+        ],
         details: { path: params.path },
       };
     },
@@ -111,7 +135,9 @@ export function createTools(workingDir: string): AnyAgentTool[] {
       "Write content to a file using a relative path, creating it if it doesn't exist. Overwrites existing content.",
     parameters: WriteFileParams,
     execute: async (_toolCallId, params) => {
-      const filePath = validatePath(absWorkingDir, params.path);
+      const filePath = await validatePath(absWorkingDir, params.path, {
+        allowMissing: true,
+      });
       await fs.mkdir(path.dirname(filePath), { recursive: true });
       await fs.writeFile(filePath, params.content, "utf-8");
       return {
@@ -133,7 +159,7 @@ export function createTools(workingDir: string): AnyAgentTool[] {
       "Edit a file by replacing an exact string match using a relative path. Fails if old_string is not found or found multiple times (use replace_all for multiple).",
     parameters: EditFileParams,
     execute: async (_toolCallId, params) => {
-      const filePath = validatePath(absWorkingDir, params.path);
+      const filePath = await validatePath(absWorkingDir, params.path);
       const content = await fs.readFile(filePath, "utf-8");
       const count = content.split(params.old_string).length - 1;
       if (count === 0) {
@@ -160,15 +186,20 @@ export function createTools(workingDir: string): AnyAgentTool[] {
     },
   };
 
-  // todo: ignore the gitignore'd ones
   const listDir: AgentTool<typeof ListDirParams> = {
     name: "ls",
     label: "List Directory",
     description:
-      "Recursively list files and directories. Returns workspace-relative entries with a trailing / for directories.",
+      "List the direct files and directories inside a relative directory path. Defaults to the working directory. Directories have a trailing /.",
     parameters: ListDirParams,
-    execute: async (_toolCallId) => {
-      const lines = await listRelativeEntries(absWorkingDir, absWorkingDir);
+    execute: async (_toolCallId, params) => {
+      const dirPath = await validatePath(absWorkingDir, params.path ?? ".");
+      const entries = await fs.readdir(dirPath, { withFileTypes: true });
+      const lines = entries.map((entry) => {
+        const entryPath = path.join(dirPath, entry.name);
+        const relativePath = toRelativePath(absWorkingDir, entryPath);
+        return entry.isDirectory() ? `${relativePath}/` : relativePath;
+      });
       lines.sort((a, b) => {
         const aIsDir = a.endsWith("/");
         const bIsDir = b.endsWith("/");
@@ -183,7 +214,7 @@ export function createTools(workingDir: string): AnyAgentTool[] {
             text: lines.join("\n") || "(empty directory)",
           },
         ],
-        details: { entries: lines.length },
+        details: { path: params.path ?? ".", entries: lines.length },
       };
     },
   };
