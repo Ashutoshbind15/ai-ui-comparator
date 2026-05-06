@@ -15,7 +15,7 @@ import {
   type DeleteConfirmState,
 } from "@/components/runs/RunsDeleteDialog";
 import { RunsHeader } from "@/components/runs/RunsHeader";
-import { PortStatusFloat } from "@/components/runs/PortStatus";
+import { PortStatusFooter } from "@/components/runs/PortStatus";
 
 export type RunsOutletContext = {
   requestDeleteSession: (session: Session) => void;
@@ -136,7 +136,7 @@ export default function RunsLayout() {
         <Outlet context={outletContext} />
       </div>
 
-      <PortStatusFloat />
+      <PortStatusFooter />
 
       <RunsDeleteDialog
         open={deleteConfirm !== null}

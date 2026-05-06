@@ -182,7 +182,7 @@ export function AddModelsToBatchDialog({
               No models available
             </p>
           ) : (
-            <div className="flex flex-wrap gap-2 max-h-56 overflow-y-auto">
+            <div className="flex flex-wrap gap-2">
               {filteredModels.map((model: ModelConfig) => {
                 const key = `${model.providerId}\0${model.id}`;
                 const inBatch = inBatchKeys.has(key);
