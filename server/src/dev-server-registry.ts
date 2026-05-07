@@ -163,11 +163,19 @@ function spawnAndAwaitReady(
 
     // ── stdout: detect Vite's "Local:" ready line ──
 
-    child.stdout?.on("data", (data: Buffer) => {
-      const output = data.toString();
-      console.log(`[Session ${sessionId}] stdout:`, output);
+    let stdoutBuffer = "";
 
-      const localMatch = output.match(/Local:\s+https?:\/\/[^:]+:(\d+)/);
+    child.stdout?.on("data", (data: Buffer) => {
+      const chunk = data.toString();
+      stdoutBuffer += chunk;
+      console.log(`[Session ${sessionId}] stdout:`, chunk);
+
+      // Strip ANSI escape codes that Vite may emit even through pnpm.
+      const clean = stdoutBuffer.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
+
+      const localMatch = clean.match(
+        /Local:?\s+https?:\/\/[^:\s]+:(\d+)/,
+      );
       if (localMatch) {
         const actualPort = Number(localMatch[1]);
         if (actualPort === port) {

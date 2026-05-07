@@ -206,7 +206,7 @@ function PortCard({
           size="sm"
           className="h-7 text-xs gap-1"
           onClick={() =>
-            stopDev.mutate(entry.sessionId, {
+            stopDev.mutate({ sessionId: entry.sessionId, batchId: entry.batchId }, {
               onSuccess: () =>
                 toast.success(
                   `Stopped dev server for session ${entry.sessionId}`,

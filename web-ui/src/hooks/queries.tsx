@@ -523,11 +523,24 @@ export const useRunSession = () => {
   });
 };
 
+export type StartDevVariables = {
+  sessionId: number;
+  batchId?: number | null;
+};
+
+export type StartDevResponse = {
+  sessionId: number;
+  port: number;
+  status: "running";
+};
+
 export const useStartDevServer = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (sessionId: number) => {
+    mutationFn: async ({
+      sessionId,
+    }: StartDevVariables): Promise<StartDevResponse> => {
       const { data } = await axios.post(
         `${API_BASE}/sessions/${sessionId}/start-dev`,
       );
@@ -536,7 +549,54 @@ export const useStartDevServer = () => {
       }
       throw new Error(data.error);
     },
-    onSuccess: () => {
+    onMutate: async ({ sessionId, batchId }) => {
+      if (batchId == null) return {};
+
+      await queryClient.cancelQueries({ queryKey: ["batches", batchId] });
+      const previousBatch = queryClient.getQueryData<Batch>(["batches", batchId]);
+      queryClient.setQueryData<Batch | undefined>(["batches", batchId], (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          sessions: old.sessions.map((s) =>
+            s.id === sessionId
+              ? { ...s, devServerStatus: "starting" as const, error: null }
+              : s,
+          ),
+        };
+      });
+      return { previousBatch, batchId };
+    },
+    onError: (_err, vars, context) => {
+      const ctx = context as
+        | { previousBatch?: Batch; batchId?: number }
+        | undefined;
+      if (ctx?.previousBatch !== undefined && vars.batchId != null) {
+        queryClient.setQueryData(["batches", vars.batchId], ctx.previousBatch);
+      }
+    },
+    onSuccess: (data, vars) => {
+      if (vars.batchId != null) {
+        queryClient.setQueryData<Batch | undefined>(
+          ["batches", vars.batchId],
+          (old) => {
+            if (!old) return old;
+            return {
+              ...old,
+              sessions: old.sessions.map((s) =>
+                s.id === vars.sessionId
+                  ? {
+                      ...s,
+                      devServerStatus: "running" as const,
+                      port: data.port,
+                      error: null,
+                    }
+                  : s,
+              ),
+            };
+          },
+        );
+      }
       invalidateRunsQueries(queryClient);
     },
   });
@@ -546,7 +606,12 @@ export const useStopDevServer = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (sessionId: number) => {
+    mutationFn: async ({
+      sessionId,
+    }: {
+      sessionId: number;
+      batchId?: number | null;
+    }) => {
       const { data } = await axios.post(
         `${API_BASE}/sessions/${sessionId}/stop-dev`,
       );
@@ -554,6 +619,37 @@ export const useStopDevServer = () => {
         return data.data;
       }
       throw new Error(data.error);
+    },
+    onMutate: async ({ sessionId, batchId }) => {
+      if (batchId == null) return {};
+
+      await queryClient.cancelQueries({ queryKey: ["batches", batchId] });
+      const previousBatch = queryClient.getQueryData<Batch>(["batches", batchId]);
+      queryClient.setQueryData<Batch | undefined>(["batches", batchId], (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          sessions: old.sessions.map((s) =>
+            s.id === sessionId
+              ? {
+                  ...s,
+                  devServerStatus: "stopped" as const,
+                  port: null,
+                  error: null,
+                }
+              : s,
+          ),
+        };
+      });
+      return { previousBatch, batchId };
+    },
+    onError: (_err, vars, context) => {
+      const ctx = context as
+        | { previousBatch?: Batch; batchId?: number }
+        | undefined;
+      if (ctx?.previousBatch !== undefined && vars.batchId != null) {
+        queryClient.setQueryData(["batches", vars.batchId], ctx.previousBatch);
+      }
     },
     onSuccess: () => {
       invalidateRunsQueries(queryClient);

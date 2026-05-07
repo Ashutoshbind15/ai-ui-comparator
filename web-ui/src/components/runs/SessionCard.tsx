@@ -45,11 +45,11 @@ export function SessionCard({
   };
 
   const handleStartDev = () => {
-    startDev.mutate(session.id);
+    startDev.mutate({ sessionId: session.id, batchId: session.batchId });
   };
 
   const handleStopDev = () => {
-    stopDev.mutate(session.id);
+    stopDev.mutate({ sessionId: session.id, batchId: session.batchId });
   };
 
   return (
