@@ -61,7 +61,7 @@ export const sessions = pgTable("sessions", {
   agentInputSetId: integer("agent_input_set_id")
     .notNull()
     .references(() => agentInputSets.id),
-  opencodeSessionId: text(),
+  
   modelId: text().notNull(),
   providerId: text().notNull(),
   /** Reasoning effort for models that support it; "off" otherwise. */

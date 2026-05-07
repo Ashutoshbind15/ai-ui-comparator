@@ -8,7 +8,7 @@ This project compares AI coding agents by running the same prompt across multipl
 
 ```
 ┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
-│    web-ui/      │────▶│    server/      │────▶│  opencode SDK   │
+│    web-ui/      │────▶│    server/      │────▶│   pi-agent      │
 │  React Frontend │     │  Express API    │     │  (AI Agent)     │
 └─────────────────┘     └─────────────────┘     └─────────────────┘
                                │
@@ -24,42 +24,23 @@ This project compares AI coding agents by running the same prompt across multipl
 
 ### 1. Local Server Mode (`server/`)
 
-The primary execution mode. Runs opencode sessions directly on the host machine.
+The primary execution mode. Runs pi-agent sessions directly on the host machine.
 
 **Flow:**
 
 1. API receives batch request with model configs + prompt
 2. Creates batch record in DB
 3. For each model: creates session, sets up project directory from template
-4. Runs `opencode` SDK to execute the AI agent against the codebase
+4. Runs `@mariozechner/pi-agent-core` to execute the AI agent against the codebase
 5. Spawns `pnpm dev` servers on assigned ports
 6. Frontend iframes display each model's output side-by-side
 
 **Key files:**
 
-- `server/src/server.ts` - Express API, batch/session endpoints
-- `server/src/utils.ts` - opencode SDK integration, dev server lifecycle
+- `server/src/index.ts` - Express API, batch/session endpoints
+- `server/src/utils.ts` - Project setup, dev server lifecycle
 - `server/src/data/access/index.ts` - Database operations
 - `server/tmp/` - Generated project directories (gitignored)
-
-### 2. Container Mode (`images/coderunner/`)
-
-Alternative isolated execution mode for production-like environments.
-
-**Flow:**
-
-1. Container downloads template from S3
-2. Runs opencode server internally (port 4096)
-3. Executes prompt against `/code` directory
-4. Event listener streams progress
-5. Dev server runs on exposed port
-
-**Key files:**
-
-- `images/coderunner/index.js` - Main execution logic
-- `images/coderunner/events.js` - SSE event listener
-- `images/coderunner/opencode.js` - Starts opencode server
-- `images/coderunner/storage.js` - S3 template download
 
 ## Database Schema
 
@@ -71,14 +52,13 @@ batches (1) ──▶ (N) sessions
 
 **batches** - Groups of comparison runs
 
-- `id`, `name`, `prompt`, `createdAt`
+- `id`, `name`, `createdAt`
 
 **sessions** - Individual model execution
 
 - `id`, `batchId`, `modelId`, `providerId`
 - `status`: uninitialized → setup_pending → ready → prompting → completed/failed
-- `devServerStatus`: stopped → starting → running → error
-- `port`, `devServerPid`, `starterTemplate`, `opencodeSessionId`
+- `thinkingLevel`, `starterTemplate`, `agentInputSetId`
 
 ## API Endpoints
 
@@ -97,7 +77,7 @@ batches (1) ──▶ (N) sessions
 
 ### Utilities
 
-- `GET /modelconfigs` - List available models from opencode
+- `GET /modelconfigs` - List available models from OpenRouter
 - `GET /ports/available` - Port allocation status
 
 ## Key Concepts
@@ -143,16 +123,7 @@ server applies during directory setup and agent prompting.
 
 ```bash
 # Required
-OPENCODE_API_KEY=       # opencode.ai API key
 DATABASE_URL=           # PostgreSQL connection string
-
-# Container mode only
-S3_BUCKET_NAME=         # Template storage bucket
-AWS_ACCESS_KEY_ID=
-AWS_SECRET_ACCESS_KEY=
-PROMPT=                 # The prompt to execute
-MODEL_ID=               # e.g., "claude-sonnet-4-20250514"
-TEMPLATE=               # e.g., "react-ts-vite-tailwind-v4" or "react-ts-vite-reactrouter-tailwind-v4"
 ```
 
 ## Docker Services
@@ -174,14 +145,13 @@ React app with:
 
 ### Add a new model provider
 
-1. Configure in opencode settings
+1. Configure in OpenRouter settings
 2. Model appears automatically via `GET /modelconfigs`
 
 ### Add a new starter template
 
 1. Create template in `starters/`
 2. Register it in `server/src/starters.ts`
-3. Upload to S3 for container mode if needed
 
 ### Debug a failed session
 
@@ -192,13 +162,12 @@ React app with:
 ## File Structure Summary
 
 ```
-├── server/              # Express API + opencode orchestration
+├── server/              # Express API + pi-agent orchestration
 │   ├── src/
-│   │   ├── server.ts    # API endpoints
-│   │   ├── utils.ts     # opencode SDK, dev server mgmt
+│   │   ├── index.ts     # API endpoints
+│   │   ├── utils.ts     # Project setup, dev server mgmt
 │   │   └── data/        # DB schema + access layer
 │   └── tmp/             # Generated projects (gitignored)
-├── images/coderunner/   # Docker container for isolated execution
 ├── starters/            # Project templates copied into session dirs
 ├── web-ui/              # React frontend
 └── docker-compose.yml   # Local dev services

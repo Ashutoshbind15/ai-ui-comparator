@@ -60,7 +60,6 @@ export interface Session {
   promptId: number;
   promptTitle: string;
   promptText: string;
-  opencodeSessionId: string | null;
   modelId: string;
   providerId: string;
   /** Stored reasoning level ("off" for non-reasoning models). */

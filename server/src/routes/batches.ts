@@ -86,7 +86,6 @@ function sessionResponse(
   return toApiSession(batch, {
     id: sessionRow.id,
     agentInputSetId: resolvedInput.agentInputSetId,
-    opencodeSessionId: null,
     batchId: batch.id,
     batchName: batch.name,
     modelId: modelConfig.id,

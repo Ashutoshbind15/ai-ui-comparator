@@ -147,7 +147,7 @@ export type BatchSessionRecord = {
   batchId: number | null;
   batchName: string | null;
   agentInputSetId: number;
-  opencodeSessionId: string | null;
+
   modelId: string;
   providerId: string;
   thinkingLevel: string;
@@ -256,7 +256,7 @@ export const getAgentInputSetById = async (agentInputSetId: number) => {
   return result ?? null;
 };
 
-// Creates session in setup_pending state (no opencode session yet)
+// Creates session in setup_pending state
 export const createSession = async (
   providerId: string,
   modelId: string,
@@ -434,22 +434,6 @@ export const tryClaimSessionForRun = async (
   return updated.length > 0;
 };
 
-// Set opencodeSessionId for a session (separate from status updates)
-export const setOpencodeSessionId = async (
-  sessionId: number,
-  opencodeSessionId: string,
-) => {
-  const [session] = await db
-    .update(sessions)
-    .set({ opencodeSessionId })
-    .where(eq(sessions.id, sessionId))
-    .returning();
-  if (!session) {
-    throw new Error("Failed to update session");
-  }
-  return session;
-};
-
 // ==================== BATCH MANAGEMENT ====================
 
 export const createBatch = async () => {
@@ -508,7 +492,6 @@ export const getBatchById = async (batchId: number): Promise<BatchRecord | null>
       batchCreatedAt: batches.createdAt,
       sessionId: sessions.id,
       agentInputSetId: sessions.agentInputSetId,
-      opencodeSessionId: sessions.opencodeSessionId,
       modelId: sessions.modelId,
       providerId: sessions.providerId,
       thinkingLevel: sessions.thinkingLevel,
@@ -554,7 +537,6 @@ export const getBatchById = async (batchId: number): Promise<BatchRecord | null>
       batchId: batchId,
       batchName: firstRow.batchName,
       agentInputSetId: row.agentInputSetId!,
-      opencodeSessionId: row.opencodeSessionId,
       modelId: row.modelId!,
       providerId: row.providerId!,
       thinkingLevel: row.thinkingLevel!,
