@@ -81,7 +81,7 @@ export function ProgressStepRow({ step }: { step: ProgressStep }) {
       transition={{ duration: 0.15 }}
       className="w-full"
     >
-      <div className="flex items-start gap-3 px-1 py-2">
+      <div className="flex items-center gap-3 px-1 py-2">
         <Icon
           className={cn("size-4 mt-0.5 shrink-0", styles.icon)}
           strokeWidth={1.5}

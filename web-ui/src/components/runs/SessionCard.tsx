@@ -26,6 +26,7 @@ export function SessionCard({
   onRequestDeleteSession,
   isDeletePending,
 }: SessionCardProps) {
+  const previewScale = 1.25;
   const runSession = useRunSession();
   const startDev = useStartDevServer();
   const stopDev = useStopDevServer();
@@ -52,7 +53,7 @@ export function SessionCard({
   };
 
   return (
-    <div className="flex flex-col h-[70vh] max-h-[70vh] min-h-0 rounded-xl border bg-card shadow-sm overflow-hidden ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+    <div className="flex flex-col rounded-xl border bg-card shadow-sm overflow-hidden ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
       <div className="flex items-center justify-between px-4 py-2 bg-muted/30 shrink-0">
         <SessionCardMeta session={session} showBatchName={showBatchName} />
         <SessionCardActions
@@ -70,12 +71,20 @@ export function SessionCard({
         />
       </div>
 
-      <div className="relative min-h-0 flex-1 bg-background group">
+      <div
+        className="relative flex min-h-0 flex-col overflow-hidden bg-background group shrink-0 h-96"
+      >
         {isDevRunning && session.port ? (
           <iframe
             key={`${session.id}-${session.port}`}
             src={`http://localhost:${session.port}`}
-            className="w-full h-full border-0"
+            className="block border-0"
+            style={{
+              width: `${100 / previewScale}%`,
+              height: `${100 / previewScale}%`,
+              transform: `scale(${previewScale})`,
+              transformOrigin: "top left",
+            }}
             title={`${session.providerId}/${session.modelId} Preview`}
             sandbox="allow-same-origin allow-scripts allow-popups allow-forms"
           />

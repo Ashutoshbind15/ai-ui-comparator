@@ -5,7 +5,7 @@ const API_BASE = "http://localhost:3000";
 const MAX_PROGRESS_STEPS = 200;
 
 /** SSE event name from the server (e.g. status, tool, file). */
-export type ProgressStep = { kind: string; message: string };
+export type ProgressStep = { id: number; kind: string; message: string };
 
 /**
  * Subscribes to server-sent events for a session's AI generation progress.
@@ -23,6 +23,7 @@ export function useSessionEvents(
   const [progressSteps, setProgressSteps] = useState<ProgressStep[]>([]);
   const [isConnected, setIsConnected] = useState(false);
   const eventSourceRef = useRef<EventSource | null>(null);
+  const nextStepIdRef = useRef(1);
 
   useEffect(() => {
     if (!enabled || !sessionId) {
@@ -33,17 +34,16 @@ export function useSessionEvents(
         setIsConnected(false);
       }
       setProgressSteps([]);
+      nextStepIdRef.current = 1;
       return;
     }
 
     const url = `${API_BASE}/data/${sessionId}`;
     const es = new EventSource(url);
     eventSourceRef.current = es;
-
     es.onopen = () => {
       setIsConnected(true);
     };
-
     es.onerror = () => {
       setIsConnected(false);
     };
@@ -69,6 +69,7 @@ export function useSessionEvents(
           es.close();
           eventSourceRef.current = null;
           setIsConnected(false);
+          nextStepIdRef.current = 1;
           return;
         }
         const raw = data.message;
@@ -79,7 +80,7 @@ export function useSessionEvents(
         setProgressSteps((prev) => {
           if (prev.length > 0 && prev[prev.length - 1].message === msg)
             return prev;
-          const next = [...prev, { kind, message: msg }];
+          const next = [...prev, { id: nextStepIdRef.current++, kind, message: msg }];
           return next.length > MAX_PROGRESS_STEPS
             ? next.slice(-MAX_PROGRESS_STEPS)
             : next;
@@ -98,6 +99,7 @@ export function useSessionEvents(
       eventSourceRef.current = null;
       setIsConnected(false);
       setProgressSteps([]);
+      nextStepIdRef.current = 1;
     };
   }, [sessionId, enabled]);
 

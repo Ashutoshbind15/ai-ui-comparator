@@ -7,7 +7,6 @@ import {
   Play,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import type { Session } from "@/hooks/queries";
 import type { ProgressStep } from "@/hooks/useSessionEvents";
 import { ProgressStepRow } from "./SessionProgress";
@@ -29,35 +28,38 @@ export function SessionInfoView({
   onStartDev,
   startDevPending,
 }: SessionInfoViewProps) {
+  const hasProgressTimeline =
+    session.status === "prompting" && progressSteps.length > 0;
+
   return (
-    <div
-      className={cn(
-        "h-full min-h-0 w-full flex flex-col",
-        session.status === "prompting" && progressSteps.length > 0
-          ? "text-foreground"
-          : "items-center justify-center text-muted-foreground",
-      )}
-    >
-      <div
-        className={cn(
-          "flex flex-col min-h-0 w-full",
-          session.status === "prompting" && progressSteps.length > 0
-            ? "flex-1 overflow-hidden"
-            : "p-8 text-center items-center justify-center",
-        )}
-      >
-        {session.status === "setup_pending" && (
-          <>
-            <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin text-muted-foreground/50" />
-            <p className="text-sm font-medium text-foreground">Run started</p>
-            <p className="text-xs text-muted-foreground mt-1 max-w-xs mx-auto">
-              Setting up the workspace and agent. This usually takes a few
-              seconds.
-            </p>
-          </>
-        )}
-        {session.status === "prompting" &&
-          (progressSteps.length === 0 ? (
+    <div className="flex flex-1 flex-col overflow-hidden">
+      {hasProgressTimeline ? (
+        <ul
+          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-6 py-6 text-foreground"
+          aria-live="polite"
+          aria-label="Agent progress"
+        >
+          {[...progressSteps].reverse().map((step) => (
+            <ProgressStepRow key={step.id} step={step} />
+          ))}
+        </ul>
+      ) : (
+        <div className="flex flex-1 items-center justify-center p-8 text-center text-muted-foreground">
+          {session.devServerStatus === "starting" ? (
+            <div className="flex flex-col items-center justify-center">
+              <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin text-primary/70" />
+              <p className="text-sm">Starting dev server...</p>
+            </div>
+          ) : session.status === "setup_pending" ? (
+            <div className="flex flex-col items-center justify-center">
+              <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin text-muted-foreground/50" />
+              <p className="text-sm font-medium text-foreground">Run started</p>
+              <p className="text-xs text-muted-foreground mt-1 max-w-xs mx-auto">
+                Setting up the workspace and agent. This usually takes a few
+                seconds.
+              </p>
+            </div>
+          ) : session.status === "prompting" ? (
             <div className="flex flex-col items-center justify-center">
               <motion.div
                 animate={{ y: [0, -10, 0], opacity: [1, 0.8, 1] }}
@@ -71,20 +73,24 @@ export function SessionInfoView({
               </motion.div>
               <p className="text-sm">AI is coding...</p>
             </div>
-          ) : (
-            <ul
-              className="flex flex-col gap-4 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-4 min-h-0 flex-1 w-full"
-              aria-live="polite"
-              aria-label="Agent progress"
-            >
-              {[...progressSteps].reverse().map((step, i) => (
-                <ProgressStepRow key={i} step={step} />
-              ))}
-            </ul>
-          ))}
-        {session.status === "completed" &&
-          session.devServerStatus === "stopped" && (
-            <>
+          ) : session.status === "failed" ? (
+            <div className="flex flex-col items-center justify-center">
+              <AlertCircle className="w-8 h-8 mx-auto mb-3 text-destructive" />
+              <p className="text-sm text-destructive">Session failed</p>
+              {session.error && (
+                <p className="text-xs text-muted-foreground mt-2 max-w-xs">
+                  {session.error}
+                </p>
+              )}
+            </div>
+          ) : session.devServerStatus === "error" ? (
+            <div className="flex flex-col items-center justify-center">
+              <AlertCircle className="w-8 h-8 mx-auto mb-3 text-destructive" />
+              <p className="text-sm text-destructive">Dev server error</p>
+            </div>
+          ) : session.status === "completed" &&
+            session.devServerStatus === "stopped" ? (
+            <div className="flex flex-col items-center justify-center">
               <CheckCircle2 className="w-8 h-8 mx-auto mb-3 text-primary" />
               <p className="text-sm mb-3">Session completed</p>
               <Button
@@ -100,32 +106,10 @@ export function SessionInfoView({
                 )}
                 Start Dev Server
               </Button>
-            </>
-          )}
-        {session.devServerStatus === "starting" && (
-          <>
-            <Loader2 className="w-8 h-8 mx-auto mb-3 animate-spin text-primary/70" />
-            <p className="text-sm">Starting dev server...</p>
-          </>
-        )}
-        {session.status === "failed" && (
-          <>
-            <AlertCircle className="w-8 h-8 mx-auto mb-3 text-destructive" />
-            <p className="text-sm text-destructive">Session failed</p>
-            {session.error && (
-              <p className="text-xs text-muted-foreground mt-2 max-w-xs">
-                {session.error}
-              </p>
-            )}
-          </>
-        )}
-        {session.devServerStatus === "error" && (
-          <>
-            <AlertCircle className="w-8 h-8 mx-auto mb-3 text-destructive" />
-            <p className="text-sm text-destructive">Dev server error</p>
-          </>
-        )}
-      </div>
+            </div>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }
