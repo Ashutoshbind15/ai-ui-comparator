@@ -5,6 +5,7 @@ import {
   getSessionIdForPort,
   getDevServerStatus,
   terminateProcessOnPort,
+  isPortFreeOnOS,
 } from "../dev-server-registry";
 import { getSession } from "../data/access";
 import net from "net";
@@ -26,14 +27,6 @@ type PortEntry =
     }
   | { port: number; status: "untracked" };
 
-function isPortFreeOnOS(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const srv = net.createServer();
-    srv.once("error", () => resolve(false));
-    srv.once("listening", () => srv.close(() => resolve(true)));
-    srv.listen(port, "0.0.0.0");
-  });
-}
 
 router.get("/devtools/ports", async (_req, res) => {
   try {

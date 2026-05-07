@@ -65,14 +65,11 @@ function canBind(host: string, port: number): Promise<boolean> {
 }
 
 /**
- * A port is only considered free if both the wildcard and loopback interfaces
- * accept a fresh bind. Vite binds on `127.0.0.1`, so a process listening only
- * there would be missed by a `0.0.0.0` probe alone (that's what bit us).
+ * True when nothing is listening on loopback for this TCP port. Vite binds on
+ * `127.0.0.1`; probing `localhost` matches allocation and `GET /ports/available`.
  */
-async function isPortFreeOnOS(port: number): Promise<boolean> {
-  if (!(await canBind("0.0.0.0", port))) return false;
-  if (!(await canBind("127.0.0.1", port))) return false;
-  return true;
+export async function isPortFreeOnOS(port: number): Promise<boolean> {
+  return await canBind("localhost", port);
 }
 
 /** Find the first port in the range that is unclaimed AND free on the OS. */
@@ -390,14 +387,11 @@ export async function getPortSnapshot(): Promise<{
   const used: number[] = [];
 
   for (let port = PORT_RANGE_START; port <= PORT_RANGE_END; port++) {
-    if (claimed.has(port)) {
+    const free = await isPortFreeOnOS(port);
+    if (claimed.has(port) || !free) {
       used.push(port);
-      continue;
-    }
-    if (await isPortFreeOnOS(port)) {
-      available.push(port);
     } else {
-      used.push(port);
+      available.push(port);
     }
   }
 
