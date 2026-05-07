@@ -311,7 +311,10 @@ export default function Devtools() {
           if (!open) setPreviewPort(null);
         }}
       >
-        <DialogContent className="max-w-4xl h-[80vh] flex flex-col p-0 gap-0">
+        <DialogContent
+          showCloseButton={false}
+          className="max-w-4xl h-[80vh] flex flex-col p-0 gap-0"
+        >
           <DialogHeader className="px-4 py-3 border-b shrink-0">
             <div className="flex items-center justify-between">
               <DialogTitle className="font-mono text-sm">
