@@ -23,6 +23,7 @@ import {
   batchIdParamsSchema,
   createBatchBodySchema,
 } from "../validation/schemas";
+import { resolveThinkingLevelForOpenRouterModel } from "../agent/thinking-level";
 
 const router: Router = Router();
 
@@ -30,6 +31,7 @@ type SessionDefinition = {
   modelConfig: { providerId: string; id: string };
   promptId: number;
   starterTemplate: StarterTemplateId;
+  thinkingLevel?: string;
 };
 
 type CreatedSessionInput = {
@@ -77,18 +79,19 @@ async function resolveSessionInput(
 
 function sessionResponse(
   batch: Pick<BatchRecord, "id" | "name">,
-  sessionId: number,
+  sessionRow: { id: number; thinkingLevel: string },
   modelConfig: { providerId: string; id: string },
   resolvedInput: CreatedSessionInput,
 ) {
   return toApiSession(batch, {
-    id: sessionId,
+    id: sessionRow.id,
     agentInputSetId: resolvedInput.agentInputSetId,
     opencodeSessionId: null,
     batchId: batch.id,
     batchName: batch.name,
     modelId: modelConfig.id,
     providerId: modelConfig.providerId,
+    thinkingLevel: sessionRow.thinkingLevel,
     promptId: resolvedInput.promptId,
     promptTitle: resolvedInput.promptTitle,
     promptText: resolvedInput.promptText,
@@ -106,7 +109,11 @@ function batchResponse(batch: BatchRecord) {
 }
 
 function duplicateKeyForRequest(sessionDefinition: SessionDefinition) {
-  return `${sessionDefinition.modelConfig.providerId}\0${sessionDefinition.modelConfig.id}\0${sessionDefinition.promptId}\0${sessionDefinition.starterTemplate}`;
+  const thinkingLevel = resolveThinkingLevelForOpenRouterModel(
+    sessionDefinition.modelConfig.id,
+    sessionDefinition.thinkingLevel,
+  );
+  return `${sessionDefinition.modelConfig.providerId}\0${sessionDefinition.modelConfig.id}\0${sessionDefinition.promptId}\0${sessionDefinition.starterTemplate}\0${thinkingLevel}`;
 }
 
 function skippedDuplicateResponse(sessionDefinition: SessionDefinition) {
@@ -115,6 +122,10 @@ function skippedDuplicateResponse(sessionDefinition: SessionDefinition) {
     modelId: sessionDefinition.modelConfig.id,
     promptId: sessionDefinition.promptId,
     starterTemplate: sessionDefinition.starterTemplate,
+    thinkingLevel: resolveThinkingLevelForOpenRouterModel(
+      sessionDefinition.modelConfig.id,
+      sessionDefinition.thinkingLevel,
+    ),
   };
 }
 
@@ -135,14 +146,19 @@ router.post("/batches", async (req, res) => {
     const createdSessions = [];
     for (const requestedSession of requestedSessions) {
       const resolvedInput = await resolveSessionInput(requestedSession);
+      const thinkingLevel = resolveThinkingLevelForOpenRouterModel(
+        requestedSession.modelConfig.id,
+        requestedSession.thinkingLevel,
+      );
       const session = await createSession(
         requestedSession.modelConfig.providerId,
         requestedSession.modelConfig.id,
         batch.id,
         resolvedInput.agentInputSetId,
+        thinkingLevel,
       );
       createdSessions.push(
-        sessionResponse(batch, session.id, requestedSession.modelConfig, resolvedInput),
+        sessionResponse(batch, session, requestedSession.modelConfig, resolvedInput),
       );
     }
 
@@ -181,7 +197,8 @@ router.post("/batches/:id/sessions", async (req, res) => {
 
     const existing = new Set(
       batch.sessions.map(
-        (s) => `${s.providerId}\0${s.modelId}\0${s.promptId}\0${s.starterTemplate}`,
+        (s) =>
+          `${s.providerId}\0${s.modelId}\0${s.promptId}\0${s.starterTemplate}\0${s.thinkingLevel}`,
       ),
     );
 
@@ -190,6 +207,7 @@ router.post("/batches/:id/sessions", async (req, res) => {
       modelId: string;
       promptId: number;
       starterTemplate: StarterTemplateId;
+      thinkingLevel: string;
     }> = [];
     const added: ReturnType<typeof sessionResponse>[] = [];
 
@@ -202,14 +220,19 @@ router.post("/batches/:id/sessions", async (req, res) => {
 
       const resolvedInput = await resolveSessionInput(requestedSession);
       existing.add(duplicateKey);
+      const thinkingLevel = resolveThinkingLevelForOpenRouterModel(
+        requestedSession.modelConfig.id,
+        requestedSession.thinkingLevel,
+      );
       const session = await createSession(
         requestedSession.modelConfig.providerId,
         requestedSession.modelConfig.id,
         batchId,
         resolvedInput.agentInputSetId,
+        thinkingLevel,
       );
       added.push(
-        sessionResponse(batch, session.id, requestedSession.modelConfig, resolvedInput),
+        sessionResponse(batch, session, requestedSession.modelConfig, resolvedInput),
       );
     }
 

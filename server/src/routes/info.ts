@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { getPortSnapshot } from "../dev-server-registry";
 import { listStarterTemplates, toPublicStarterTemplate } from "../starters";
-import { getModels } from "@mariozechner/pi-ai";
+import { getModels, supportsXhigh } from "@mariozechner/pi-ai";
 
 const router: Router = Router();
 
@@ -15,6 +15,8 @@ router.get("/modelconfigs", (_req, res) => {
     modelName: model.name,
     providerId: OPENROUTER_PROVIDER_ID,
     providerName: OPENROUTER_PROVIDER_ID,
+    supportsReasoning: model.reasoning,
+    supportsXhigh: supportsXhigh(model),
   }));
 
   res.json({

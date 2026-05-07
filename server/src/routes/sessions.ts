@@ -21,6 +21,8 @@ import {
 } from "../dev-server-registry";
 import { sessionEventManager } from "../events";
 import { createAgent } from "../agent/agent";
+import { isThinkingLevel } from "../agent/thinking-level";
+import type { ThinkingLevel } from "@mariozechner/pi-agent-core";
 import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
 import { resolveSessionAbsolutePath } from "../session-paths";
 import { parseWithSchema } from "../validation/http";
@@ -49,6 +51,7 @@ function withDevServerState<T extends { id: number }>(
 async function runAgentSessionWithDevServer(
   sessionId: number,
   modelConfig: { providerId: string; id: string },
+  thinkingLevelRaw: string,
   message: string,
   codePath: string,
   starterTemplate: StarterTemplateId,
@@ -56,9 +59,14 @@ async function runAgentSessionWithDevServer(
   try {
     await configureSubDirectory(codePath, sessionId, starterTemplate);
 
+    const thinkingLevel: ThinkingLevel = isThinkingLevel(thinkingLevelRaw)
+      ? thinkingLevelRaw
+      : "medium";
+
     const agent = createAgent({
       workingDir: codePath,
       modelId: modelConfig.id,
+      thinkingLevel,
       systemPrompt: getStarterSystemPrompt(starterTemplate),
     });
 
@@ -179,6 +187,7 @@ export async function triggerSessionRun(
   runAgentSessionWithDevServer(
     sessionId,
     { providerId: session.providerId, id: session.modelId },
+    session.thinkingLevel,
     promptMessage,
     codePath,
     starterTemplate,

@@ -43,6 +43,14 @@ export interface BatchSummary {
   models: BatchModelGroup[];
 }
 
+export type ThinkingLevel =
+  | "off"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh";
+
 /** Canonical session contract shared by batch create/add/read and running-session APIs. */
 export interface Session {
   id: number;
@@ -55,6 +63,8 @@ export interface Session {
   opencodeSessionId: string | null;
   modelId: string;
   providerId: string;
+  /** Stored reasoning level ("off" for non-reasoning models). */
+  thinkingLevel: string;
   starterTemplate: string;
   status: SessionStatus;
   error: string | null;
@@ -82,6 +92,8 @@ export interface ModelConfig {
   modelName: string;
   providerId: string;
   providerName: string;
+  supportsReasoning: boolean;
+  supportsXhigh: boolean;
 }
 
 export interface StarterTemplate {
@@ -218,7 +230,11 @@ export const useModels = () => {
         const { data } = await axios.get(`${API_BASE}/modelconfigs`);
         if (data.success) {
           return {
-            models: data.data as ModelConfig[],
+            models: (data.data as ModelConfig[]).map((m) => ({
+              ...m,
+              supportsReasoning: m.supportsReasoning ?? false,
+              supportsXhigh: m.supportsXhigh ?? false,
+            })),
             success: true,
           };
         } else {
@@ -314,6 +330,7 @@ export type SessionDefinitionPayload = {
   modelConfig: { providerId: string; id: string };
   promptId: number;
   starterTemplate: string;
+  thinkingLevel?: ThinkingLevel;
 };
 
 export const useCreateBatch = () => {
@@ -343,6 +360,7 @@ export type AddBatchSessionsResponse = {
     modelId: string;
     promptId: number;
     starterTemplate: string;
+    thinkingLevel: string;
   }[];
 };
 

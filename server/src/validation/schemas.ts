@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { starterTemplates, type StarterTemplateId } from "../starters";
 import { PORT_RANGE_END, PORT_RANGE_START } from "../dev-server-registry";
+import { THINKING_LEVELS } from "../agent/thinking-level";
 
 const starterKeys = Object.keys(starterTemplates) as StarterTemplateId[];
 
@@ -23,6 +24,8 @@ export const sessionEventsParamsSchema = z.object({
   sessionId: positiveIntParam,
 });
 
+export const thinkingLevelSchema = z.enum(THINKING_LEVELS);
+
 export const modelConfigSchema = z.object({
   providerId: z.string().trim().min(1),
   id: z.string().trim().min(1),
@@ -43,6 +46,7 @@ export const sessionDefinitionSchema = z.object({
   modelConfig: modelConfigSchema,
   promptId: promptIdSchema,
   starterTemplate: starterTemplateIdSchema,
+  thinkingLevel: thinkingLevelSchema.optional(),
 });
 
 export const createBatchBodySchema = z.object({

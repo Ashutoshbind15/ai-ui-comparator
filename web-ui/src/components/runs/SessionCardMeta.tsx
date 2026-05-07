@@ -49,6 +49,14 @@ export function SessionCardMeta({ session, showBatchName }: SessionCardMetaProps
               {session.starterTemplate}
             </Badge>
           </div>
+          {session.thinkingLevel && session.thinkingLevel !== "off" && (
+            <div className="flex items-center justify-between gap-6">
+              <span className="text-sm text-muted-foreground">Reasoning</span>
+              <Badge variant="outline" className="text-xs capitalize">
+                {session.thinkingLevel}
+              </Badge>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-6">
             <span className="text-sm text-muted-foreground">Session Status</span>
             <SessionStatusBadge status={session.status} />

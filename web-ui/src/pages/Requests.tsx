@@ -47,14 +47,36 @@ import {
   type ModelConfig,
   type Prompt,
   type SessionDefinitionPayload,
+  type ThinkingLevel,
 } from "@/hooks/queries";
 import { toast } from "sonner";
 
 const CUSTOM_PROMPT_ID = "__custom__";
 
-type Model = {
+const REASONING_LABELS: Record<ThinkingLevel, string> = {
+  off: "Off",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra high",
+};
+
+function reasoningLevelsForModel(m: ModelConfig): ThinkingLevel[] {
+  const base: ThinkingLevel[] = [
+    "off",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+  ];
+  return m.supportsXhigh ? [...base, "xhigh"] : base;
+}
+
+type ModelSelection = {
   modelId: string;
   providerId: string;
+  thinkingLevel: ThinkingLevel;
 };
 
 type ComparisonMode = "many-models" | "many-inputs";
@@ -80,10 +102,9 @@ const createInputDraft = (starterTemplateId = ""): InputDraft => ({
 export default function Requests() {
   const [comparisonMode, setComparisonMode] =
     useState<ComparisonMode>("many-models");
-  const [selectedModels, setSelectedModels] = useState<Model[]>([]);
-  const [selectedSingleModel, setSelectedSingleModel] = useState<Model | null>(
-    null,
-  );
+  const [selectedModels, setSelectedModels] = useState<ModelSelection[]>([]);
+  const [selectedSingleModel, setSelectedSingleModel] =
+    useState<ModelSelection | null>(null);
   const [selectedPromptId, setSelectedPromptId] = useState<string>("");
   const [customPromptTitle, setCustomPromptTitle] = useState("");
   const [customPromptText, setCustomPromptText] = useState("");
@@ -133,6 +154,17 @@ export default function Requests() {
       return hay.includes(q);
     });
   }, [availableModels, debouncedModelSearch]);
+
+  const singleModelReasoningMeta = useMemo(() => {
+    if (!selectedSingleModel) return null;
+    return (
+      availableModels.find(
+        (m) =>
+          m.id === selectedSingleModel.modelId &&
+          m.providerId === selectedSingleModel.providerId,
+      ) ?? null
+    );
+  }, [availableModels, selectedSingleModel]);
 
   useEffect(() => {
     if (availableStarters.length === 0) return;
@@ -220,15 +252,53 @@ export default function Requests() {
           (model) => !(model.modelId === id && model.providerId === providerId),
         );
       }
-      return [...prev, { modelId: id, providerId }];
+      const cfg = availableModels.find(
+        (m) => m.id === id && m.providerId === providerId,
+      );
+      return [
+        ...prev,
+        {
+          modelId: id,
+          providerId,
+          thinkingLevel: cfg?.supportsReasoning ? "medium" : "off",
+        },
+      ];
     });
   };
 
   const toggleSingleModel = (id: string, providerId: string) => {
+    setSelectedSingleModel((prev) => {
+      if (prev?.modelId === id && prev.providerId === providerId) {
+        return null;
+      }
+      const cfg = availableModels.find(
+        (m) => m.id === id && m.providerId === providerId,
+      );
+      return {
+        modelId: id,
+        providerId,
+        thinkingLevel: cfg?.supportsReasoning ? "medium" : "off",
+      };
+    });
+  };
+
+  const setThinkingForSelectedModel = (
+    modelId: string,
+    providerId: string,
+    thinkingLevel: ThinkingLevel,
+  ) => {
+    setSelectedModels((prev) =>
+      prev.map((m) =>
+        m.modelId === modelId && m.providerId === providerId
+          ? { ...m, thinkingLevel }
+          : m,
+      ),
+    );
+  };
+
+  const setSingleModelThinking = (thinkingLevel: ThinkingLevel) => {
     setSelectedSingleModel((prev) =>
-      prev?.modelId === id && prev.providerId === providerId
-        ? null
-        : { modelId: id, providerId },
+      prev ? { ...prev, thinkingLevel } : prev,
     );
   };
 
@@ -355,6 +425,7 @@ export default function Requests() {
       },
       promptId,
       starterTemplate: selectedStarterId,
+      thinkingLevel: model.thinkingLevel,
     }));
   };
 
@@ -393,6 +464,7 @@ export default function Requests() {
         },
         promptId,
         starterTemplate,
+        thinkingLevel: selectedSingleModel.thinkingLevel,
       });
     }
 
@@ -821,49 +893,116 @@ export default function Requests() {
                     No models match &ldquo;{debouncedModelSearch.trim()}&rdquo;
                   </div>
                 ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {filteredModels.map((model: ModelConfig) => {
-                      const isSelected = selectedModels.some(
-                        (selected) =>
-                          selected.modelId === model.id &&
-                          selected.providerId === model.providerId,
-                      );
-                      return (
-                        <button
-                          key={`${model.id}-${model.providerId}`}
-                          type="button"
-                          onClick={() => toggleModel(model.id, model.providerId)}
-                          disabled={isSubmitting}
-                          className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-all duration-150 select-none ${
-                            isSelected
-                              ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                              : "border-border bg-background hover:border-primary/50 hover:bg-muted"
-                          } disabled:cursor-not-allowed disabled:opacity-50`}
-                        >
-                          <span
-                            className={`flex size-4 shrink-0 items-center justify-center rounded border transition-colors duration-150 ${
+                  <>
+                    <div className="flex flex-wrap gap-2">
+                      {filteredModels.map((model: ModelConfig) => {
+                        const isSelected = selectedModels.some(
+                          (selected) =>
+                            selected.modelId === model.id &&
+                            selected.providerId === model.providerId,
+                        );
+                        return (
+                          <button
+                            key={`${model.id}-${model.providerId}`}
+                            type="button"
+                            onClick={() =>
+                              toggleModel(model.id, model.providerId)
+                            }
+                            disabled={isSubmitting}
+                            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-all duration-150 select-none ${
                               isSelected
-                                ? "border-primary-foreground/30 bg-primary-foreground/20"
-                                : "border-muted-foreground/30"
-                            }`}
+                                ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                : "border-border bg-background hover:border-primary/50 hover:bg-muted"
+                            } disabled:cursor-not-allowed disabled:opacity-50`}
                           >
-                            {isSelected && <Check className="size-3" />}
-                          </span>
-                          <span className="font-medium">{model.modelName}</span>
-                          <Badge
-                            variant="secondary"
-                            className={`px-1.5 py-0 text-[10px] ${
-                              isSelected
-                                ? "border-0 bg-primary-foreground/20 text-primary-foreground"
-                                : ""
-                            }`}
-                          >
-                            {model.providerName}
-                          </Badge>
-                        </button>
-                      );
-                    })}
-                  </div>
+                            <span
+                              className={`flex size-4 shrink-0 items-center justify-center rounded border transition-colors duration-150 ${
+                                isSelected
+                                  ? "border-primary-foreground/30 bg-primary-foreground/20"
+                                  : "border-muted-foreground/30"
+                              }`}
+                            >
+                              {isSelected && <Check className="size-3" />}
+                            </span>
+                            <span className="font-medium">
+                              {model.modelName}
+                            </span>
+                            <Badge
+                              variant="secondary"
+                              className={`px-1.5 py-0 text-[10px] ${
+                                isSelected
+                                  ? "border-0 bg-primary-foreground/20 text-primary-foreground"
+                                  : ""
+                              }`}
+                            >
+                              {model.providerName}
+                            </Badge>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {selectedModels.some((sel) =>
+                      availableModels.some(
+                        (m) =>
+                          m.id === sel.modelId &&
+                          m.providerId === sel.providerId &&
+                          m.supportsReasoning,
+                      ),
+                    ) && (
+                      <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
+                        <div>
+                          <p className="text-sm font-medium">Reasoning effort</p>
+                          <p className="text-xs text-muted-foreground">
+                            Per model. Only models that support extended thinking
+                            are listed.
+                          </p>
+                        </div>
+                        <div className="space-y-2">
+                          {selectedModels.map((sel) => {
+                            const meta = availableModels.find(
+                              (m) =>
+                                m.id === sel.modelId &&
+                                m.providerId === sel.providerId,
+                            );
+                            if (!meta?.supportsReasoning) return null;
+                            const levels = reasoningLevelsForModel(meta);
+                            return (
+                              <div
+                                key={`${sel.modelId}-${sel.providerId}`}
+                                className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between"
+                              >
+                                <span className="text-sm text-muted-foreground truncate pr-2">
+                                  {meta.modelName}
+                                </span>
+                                <Select
+                                  value={sel.thinkingLevel}
+                                  onValueChange={(v) =>
+                                    setThinkingForSelectedModel(
+                                      sel.modelId,
+                                      sel.providerId,
+                                      v as ThinkingLevel,
+                                    )
+                                  }
+                                  disabled={isSubmitting}
+                                >
+                                  <SelectTrigger className="w-full sm:w-[200px]">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {levels.map((lv) => (
+                                      <SelectItem key={lv} value={lv}>
+                                        {REASONING_LABELS[lv]}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
               </CardContent>
             </Card>
@@ -911,49 +1050,86 @@ export default function Requests() {
                     No models match &ldquo;{debouncedModelSearch.trim()}&rdquo;
                   </div>
                 ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {filteredModels.map((model: ModelConfig) => {
-                      const isSelected =
-                        selectedSingleModel?.modelId === model.id &&
-                        selectedSingleModel.providerId === model.providerId;
-                      return (
-                        <button
-                          key={`${model.id}-${model.providerId}`}
-                          type="button"
-                          onClick={() =>
-                            toggleSingleModel(model.id, model.providerId)
-                          }
-                          disabled={isSubmitting}
-                          className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-all duration-150 select-none ${
-                            isSelected
-                              ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                              : "border-border bg-background hover:border-primary/50 hover:bg-muted"
-                          } disabled:cursor-not-allowed disabled:opacity-50`}
-                        >
-                          <span
-                            className={`flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150 ${
+                  <>
+                    <div className="flex flex-wrap gap-2">
+                      {filteredModels.map((model: ModelConfig) => {
+                        const isSelected =
+                          selectedSingleModel?.modelId === model.id &&
+                          selectedSingleModel.providerId === model.providerId;
+                        return (
+                          <button
+                            key={`${model.id}-${model.providerId}`}
+                            type="button"
+                            onClick={() =>
+                              toggleSingleModel(model.id, model.providerId)
+                            }
+                            disabled={isSubmitting}
+                            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-all duration-150 select-none ${
                               isSelected
-                                ? "border-primary-foreground/30 bg-primary-foreground/20"
-                                : "border-muted-foreground/30"
-                            }`}
+                                ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                : "border-border bg-background hover:border-primary/50 hover:bg-muted"
+                            } disabled:cursor-not-allowed disabled:opacity-50`}
                           >
-                            {isSelected && <Check className="size-3" />}
-                          </span>
-                          <span className="font-medium">{model.modelName}</span>
-                          <Badge
-                            variant="secondary"
-                            className={`px-1.5 py-0 text-[10px] ${
-                              isSelected
-                                ? "border-0 bg-primary-foreground/20 text-primary-foreground"
-                                : ""
-                            }`}
+                            <span
+                              className={`flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150 ${
+                                isSelected
+                                  ? "border-primary-foreground/30 bg-primary-foreground/20"
+                                  : "border-muted-foreground/30"
+                              }`}
+                            >
+                              {isSelected && <Check className="size-3" />}
+                            </span>
+                            <span className="font-medium">
+                              {model.modelName}
+                            </span>
+                            <Badge
+                              variant="secondary"
+                              className={`px-1.5 py-0 text-[10px] ${
+                                isSelected
+                                  ? "border-0 bg-primary-foreground/20 text-primary-foreground"
+                                  : ""
+                              }`}
+                            >
+                              {model.providerName}
+                            </Badge>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {selectedSingleModel &&
+                      singleModelReasoningMeta?.supportsReasoning && (
+                        <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+                          <div>
+                            <Label className="text-sm font-medium">
+                              Reasoning effort
+                            </Label>
+                            <p className="text-xs text-muted-foreground">
+                              Default is medium; adjust before starting the run.
+                            </p>
+                          </div>
+                          <Select
+                            value={selectedSingleModel.thinkingLevel}
+                            onValueChange={(v) =>
+                              setSingleModelThinking(v as ThinkingLevel)
+                            }
+                            disabled={isSubmitting}
                           >
-                            {model.providerName}
-                          </Badge>
-                        </button>
-                      );
-                    })}
-                  </div>
+                            <SelectTrigger className="w-full sm:max-w-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {reasoningLevelsForModel(
+                                singleModelReasoningMeta,
+                              ).map((lv) => (
+                                <SelectItem key={lv} value={lv}>
+                                  {REASONING_LABELS[lv]}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+                  </>
                 )}
               </CardContent>
             </Card>

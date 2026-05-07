@@ -64,6 +64,8 @@ export const sessions = pgTable("sessions", {
   opencodeSessionId: text(),
   modelId: text().notNull(),
   providerId: text().notNull(),
+  /** Reasoning effort for models that support it; "off" otherwise. */
+  thinkingLevel: text().notNull().default("medium"),
   status: sessionStatusEnum().notNull().default("uninitialized"),
   error: text(),
 });

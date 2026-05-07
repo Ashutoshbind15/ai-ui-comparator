@@ -150,6 +150,7 @@ export type BatchSessionRecord = {
   opencodeSessionId: string | null;
   modelId: string;
   providerId: string;
+  thinkingLevel: string;
   promptId: number;
   promptTitle: string;
   promptText: string;
@@ -261,6 +262,7 @@ export const createSession = async (
   modelId: string,
   batchId: number,
   agentInputSetId: number,
+  thinkingLevel: string,
 ) => {
   const [session] = await db
     .insert(sessions)
@@ -269,6 +271,7 @@ export const createSession = async (
       modelId,
       batchId,
       agentInputSetId,
+      thinkingLevel,
     })
     .returning();
   if (!session) {
@@ -508,6 +511,7 @@ export const getBatchById = async (batchId: number): Promise<BatchRecord | null>
       opencodeSessionId: sessions.opencodeSessionId,
       modelId: sessions.modelId,
       providerId: sessions.providerId,
+      thinkingLevel: sessions.thinkingLevel,
       promptId: agentInputSets.promptId,
       promptTitle: prompts.title,
       promptText: prompts.description,
@@ -553,6 +557,7 @@ export const getBatchById = async (batchId: number): Promise<BatchRecord | null>
       opencodeSessionId: row.opencodeSessionId,
       modelId: row.modelId!,
       providerId: row.providerId!,
+      thinkingLevel: row.thinkingLevel!,
       promptId: row.promptId!,
       promptTitle: row.promptTitle!,
       promptText: row.promptText!,
