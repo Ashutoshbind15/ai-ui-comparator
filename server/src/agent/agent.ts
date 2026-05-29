@@ -1,5 +1,5 @@
-import { Agent, type ThinkingLevel } from "@mariozechner/pi-agent-core";
-import { getModel } from "@mariozechner/pi-ai";
+import { Agent, type ThinkingLevel } from "@earendil-works/pi-agent-core";
+import { getModel } from "@earendil-works/pi-ai";
 import { createTools } from "./tools.js";
 
 export const DEFAULT_MODEL_ID = "openai/gpt-5";

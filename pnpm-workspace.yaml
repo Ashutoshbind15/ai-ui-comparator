@@ -4,6 +4,8 @@ packages:
   - "images/coderunner"
 
 minimumReleaseAge: 7200
+minimumReleaseAgeExclude:
+  - "@earendil-works/*"
 
 overrides:
   esbuild@<=0.24.2: ">=0.25.0"

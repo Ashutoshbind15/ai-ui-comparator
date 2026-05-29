@@ -22,7 +22,7 @@ import {
 import { sessionEventManager } from "../events";
 import { createAgent } from "../agent/agent";
 import { isThinkingLevel } from "../agent/thinking-level";
-import type { ThinkingLevel } from "@mariozechner/pi-agent-core";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
 import { resolveSessionAbsolutePath } from "../session-paths";
 import { parseWithSchema } from "../validation/http";

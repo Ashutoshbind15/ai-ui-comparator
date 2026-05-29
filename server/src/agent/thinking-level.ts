@@ -1,5 +1,5 @@
-import type { ThinkingLevel } from "@mariozechner/pi-agent-core";
-import { getModel, supportsXhigh } from "@mariozechner/pi-ai";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import { clampThinkingLevel, getModel } from "@earendil-works/pi-ai";
 
 const OPENROUTER = "openrouter" as const;
 
@@ -25,17 +25,7 @@ export function resolveThinkingLevelForOpenRouterModel(
   requested?: string,
 ): ThinkingLevel {
   const model = getModel(OPENROUTER, modelId as never);
-  if (!model?.reasoning) {
-    return "off";
-  }
-
   const raw: ThinkingLevel =
     requested && isThinkingLevel(requested) ? requested : "medium";
-  if (raw === "off") {
-    return "off";
-  }
-  if (raw === "xhigh" && !supportsXhigh(model)) {
-    return "high";
-  }
-  return raw;
+  return clampThinkingLevel(model, raw) as ThinkingLevel;
 }

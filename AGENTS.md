@@ -31,7 +31,7 @@ The primary execution mode. Runs pi-agent sessions directly on the host machine.
 1. API receives batch request with model configs + prompt
 2. Creates batch record in DB
 3. For each model: creates session, sets up project directory from template
-4. Runs `@mariozechner/pi-agent-core` to execute the AI agent against the codebase
+4. Runs `@earendil-works/pi-agent-core` to execute the AI agent against the codebase
 5. Spawns `pnpm dev` servers on assigned ports
 6. Frontend iframes display each model's output side-by-side
 
