@@ -1,17 +1,14 @@
 import type { Response } from "express";
-import type { Agent, AgentEvent } from "@earendil-works/pi-agent-core";
+import type { WorkerAgentEvent } from "./agent/ipc-protocol.js";
 
 // ---------------------------------------------------------------------------
-// Event Mapper – transforms raw agent events into simple user-facing
-// step messages. Returns null for events we don't care about.
-//
-// We only surface the handful of events useful for a live status stream:
-// message_end, tool_execution_start, tool_execution_end.
+// Event Mapper – transforms slim worker events into user-facing step messages.
+// Returns null for events we don't surface on the SSE stream.
 // ---------------------------------------------------------------------------
 
 type MappedEvent = { type: string; message: string; timestamp: number };
 
-function eventMapper(event: AgentEvent): MappedEvent | null {
+function eventMapper(event: WorkerAgentEvent): MappedEvent | null {
   const ts = Date.now();
 
   switch (event.type) {
@@ -70,8 +67,6 @@ function writeSseComment(res: Response, comment: string): void {
 // ---------------------------------------------------------------------------
 
 interface SessionStream {
-  agent: Agent;
-  unsubscribe: () => void;
   client: Response | null;
   keepaliveTimer: ReturnType<typeof setInterval> | null;
   status: "listening" | "stopped";
@@ -86,45 +81,42 @@ class SessionEventManager {
   private streams = new Map<number, SessionStream>();
 
   /**
-   * Subscribe to an agent's event stream for the given session.
-   * Forwarded events are pushed to the attached SSE client (if any).
+   * Open a stream slot for the session. Events are pushed later via
+   * {@link pushEvent} (from the agent worker IPC bridge).
    */
-  startListening(sessionId: number, agent: Agent): void {
+  startListening(sessionId: number): void {
     if (this.streams.has(sessionId)) return;
 
-    const entry: SessionStream = {
-      agent,
-      unsubscribe: () => {},
+    this.streams.set(sessionId, {
       client: null,
       keepaliveTimer: null,
       status: "listening",
       sessionFailure: null,
-    };
-    this.streams.set(sessionId, entry);
-
-    entry.unsubscribe = agent.subscribe((event) => {
-      if (entry.status === "stopped") return;
-
-      // Capture the first observed failure so the run can surface it.
-      if (event.type === "tool_execution_end" && event.isError) {
-        entry.sessionFailure ??= `Tool ${event.toolName} failed`;
-      }
-      if (event.type === "agent_end") {
-        const stateError = agent.state.errorMessage;
-        if (stateError) {
-          entry.sessionFailure ??= stateError;
-        }
-      }
-
-      const mapped = eventMapper(event);
-      if (!mapped) return;
-
-      if (entry.client && !entry.client.writableEnded) {
-        writeSseEvent(entry.client, mapped);
-      }
     });
 
     console.log(`[events] Started listening for session ${sessionId}`);
+  }
+
+  /**
+   * Forward a slim worker event into failure tracking + the SSE client.
+   */
+  pushEvent(sessionId: number, event: WorkerAgentEvent): void {
+    const entry = this.streams.get(sessionId);
+    if (!entry || entry.status === "stopped") return;
+
+    if (event.type === "tool_execution_end" && event.isError) {
+      entry.sessionFailure ??= `Tool ${event.toolName} failed`;
+    }
+    if (event.type === "agent_end" && event.errorMessage) {
+      entry.sessionFailure ??= event.errorMessage;
+    }
+
+    const mapped = eventMapper(event);
+    if (!mapped) return;
+
+    if (entry.client && !entry.client.writableEnded) {
+      writeSseEvent(entry.client, mapped);
+    }
   }
 
   /**
@@ -139,7 +131,6 @@ class SessionEventManager {
     if (!entry) return;
 
     entry.status = "stopped";
-    entry.unsubscribe();
 
     if (entry.client && !entry.client.writableEnded) {
       writeSseEvent(entry.client, {
@@ -155,13 +146,11 @@ class SessionEventManager {
 
   /**
    * Attach an SSE client response to a session. Events will start flowing
-   * to this response as they arrive from the agent.
+   * to this response as they arrive from the agent worker.
    */
   setClient(sessionId: number, res: Response): void {
     const entry = this.streams.get(sessionId);
     if (!entry) {
-      // No active listener — the session may have already completed. Send
-      // an immediate stream.ended so the client knows not to wait.
       writeSseEvent(res, {
         type: "stream.ended",
         message: "Session not active",

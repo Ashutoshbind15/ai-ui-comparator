@@ -1,6 +1,7 @@
 import express from "express";
 import "dotenv/config";
 import cors from "cors";
+import { killAllAgentWorkers } from "./agent/agent-runner";
 import { validateSessionWorkRootAtStartup } from "./session-paths";
 import infoRoutes from "./routes/info";
 import batchesRoutes from "./routes/batches";
@@ -33,6 +34,20 @@ try {
   );
   process.exit(1);
 }
+
+if (!process.env.OPENROUTER_API_KEY?.trim()) {
+  console.error("[server] OPENROUTER_API_KEY must be set");
+  process.exit(1);
+}
+
+function shutdown(signal: string) {
+  console.log(`[server] ${signal} received; stopping agent workers`);
+  killAllAgentWorkers();
+  process.exit(0);
+}
+
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGINT", () => shutdown("SIGINT"));
 
 app.listen(3000, () => {
   console.log("Server is running on port 3000");

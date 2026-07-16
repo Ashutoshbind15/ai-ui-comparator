@@ -20,7 +20,12 @@ import {
   getActiveSessionIds,
 } from "../dev-server-registry";
 import { sessionEventManager } from "../events";
-import { createAgent } from "../agent/agent";
+import { DEFAULT_SYSTEM_PROMPT } from "../agent/agent";
+import {
+  hasActiveAgentWorker,
+  killAgentWorker,
+  runAgentInWorker,
+} from "../agent/agent-runner";
 import { isThinkingLevel } from "../agent/thinking-level";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { prepareSessionDeletion, removeBatchDirectoryIfExists } from "../utils";
@@ -63,27 +68,27 @@ async function runAgentSessionWithDevServer(
       ? thinkingLevelRaw
       : "medium";
 
-    const agent = createAgent({
-      workingDir: codePath,
-      modelId: modelConfig.id,
-      thinkingLevel,
-      systemPrompt: getStarterSystemPrompt(starterTemplate),
-    });
-
     await updateSessionStatus(sessionId, "ready");
     await updateSessionStatus(sessionId, "prompting");
 
-    sessionEventManager.startListening(sessionId, agent);
+    sessionEventManager.startListening(sessionId);
 
     let streamEndMessage = "Session completed";
     try {
-      // Drive the agent through the full prompt turn. The promise resolves
-      // once the agent has emitted `agent_end` and all listeners have
-      // settled. Failures are surfaced either by a rejection here or by
-      // `agent.state.errorMessage`, captured in sessionEventManager.
-      await agent.prompt(message);
+      // Agent turn runs in a sandboxed child process. Slim events arrive via
+      // NDJSON and are pushed into the SSE stream by SessionEventManager.
+      const result = await runAgentInWorker({
+        sessionId,
+        workingDir: codePath,
+        modelId: modelConfig.id,
+        thinkingLevel,
+        systemPrompt:
+          getStarterSystemPrompt(starterTemplate) ?? DEFAULT_SYSTEM_PROMPT,
+        prompt: message,
+      });
 
-      const failure = sessionEventManager.getSessionFailure(sessionId);
+      const failure =
+        result.errorMessage ?? sessionEventManager.getSessionFailure(sessionId);
       if (failure) {
         streamEndMessage = `Session failed: ${failure}`;
         throw new Error(failure);
@@ -113,6 +118,7 @@ async function runAgentSessionWithDevServer(
       error instanceof Error ? error.message : "Unknown error";
     console.error(`Session ${sessionId} failed:`, errorMessage);
 
+    killAgentWorker(sessionId);
     await updateSessionStatus(sessionId, "failed", errorMessage);
   }
 }
@@ -173,6 +179,14 @@ export async function triggerSessionRun(
     providerId: session.providerId,
     modelId: session.modelId,
   });
+
+  if (hasActiveAgentWorker(sessionId)) {
+    return {
+      ok: false,
+      error: "Agent worker is already running for this session",
+      statusCode: 409,
+    };
+  }
 
   const claimed = await tryClaimSessionForRun(sessionId);
   if (!claimed) {

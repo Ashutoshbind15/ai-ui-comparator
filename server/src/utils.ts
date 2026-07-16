@@ -5,6 +5,7 @@ import { spawn } from "child_process";
 import { getSession } from "./data/access";
 import { type StarterTemplateId, getStarterTemplate } from "./starters";
 import { sessionEventManager } from "./events";
+import { killAgentWorker } from "./agent/agent-runner";
 import { stopDevServer } from "./dev-server-registry";
 import {
   assertInsideWorkspaceRoot,
@@ -143,6 +144,7 @@ export async function prepareSessionDeletion(
 
   const sessionDirectory = resolveSessionPathForDbSession(session);
 
+  killAgentWorker(sessionId);
   sessionEventManager.stopListening(sessionId);
   try {
     await stopDevServer(sessionId);
