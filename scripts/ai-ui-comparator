@@ -1,0 +1,391 @@
+#!/usr/bin/env bash
+# ai-ui-comparator — start/stop/status for the local API + web UI stack.
+set -euo pipefail
+
+APP_NAME="ai-ui-comparator"
+
+die() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+info() {
+  echo "$*"
+}
+
+# --- XDG paths ----------------------------------------------------------------
+
+xdg_data_home() {
+  echo "${XDG_DATA_HOME:-$HOME/.local/share}"
+}
+
+xdg_config_home() {
+  echo "${XDG_CONFIG_HOME:-$HOME/.config}"
+}
+
+xdg_cache_home() {
+  echo "${XDG_CACHE_HOME:-$HOME/.cache}"
+}
+
+DATA_ROOT="${AI_UI_COMPARATOR_HOME:-$(xdg_data_home)/$APP_NAME}"
+CONFIG_DIR="$(xdg_config_home)/$APP_NAME"
+CACHE_DIR="$(xdg_cache_home)/$APP_NAME"
+CONFIG_FILE="${AI_UI_COMPARATOR_CONFIG:-$CONFIG_DIR/config.env}"
+PID_FILE="$CACHE_DIR/run.pid"
+LOG_FILE="$CACHE_DIR/run.log"
+
+# --- config -------------------------------------------------------------------
+
+load_config() {
+  if [[ -f "$CONFIG_FILE" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "$CONFIG_FILE"
+    set +a
+  fi
+
+  # Prefer config; fall back to repo root when running from a checkout.
+  if [[ -z "${APP_DIR:-}" ]]; then
+    local script_dir
+    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    if [[ -f "$script_dir/../package.json" ]] && grep -q '"name": "ai-ui-comparator"' "$script_dir/../package.json" 2>/dev/null; then
+      APP_DIR="$(cd "$script_dir/.." && pwd)"
+    elif [[ -d "$DATA_ROOT/app" ]]; then
+      APP_DIR="$DATA_ROOT/app"
+    else
+      die "APP_DIR is not set. Run the installer or set APP_DIR in $CONFIG_FILE"
+    fi
+  fi
+
+  API_PORT="${API_PORT:-3000}"
+  WEB_PORT="${WEB_PORT:-5173}"
+  POSTGRES_HOST_PORT="${POSTGRES_HOST_PORT:-5432}"
+  SESSION_WORK_ROOT="${SESSION_WORK_ROOT:-$CACHE_DIR/sessions}"
+  DATABASE_URL="${DATABASE_URL:-postgresql://user:password@localhost:${POSTGRES_HOST_PORT}/ai-ui-comparator-opencode}"
+
+  export APP_DIR API_PORT WEB_PORT POSTGRES_HOST_PORT SESSION_WORK_ROOT DATABASE_URL
+  export VITE_API_BASE="${VITE_API_BASE:-http://localhost:${API_PORT}}"
+
+  if [[ -n "${OPENROUTER_API_KEY:-}" ]]; then
+    export OPENROUTER_API_KEY
+  fi
+}
+
+require_api_key() {
+  if [[ -z "${OPENROUTER_API_KEY:-}" ]]; then
+    die "OPENROUTER_API_KEY is not set. Add it to $CONFIG_FILE or export it in your environment."
+  fi
+}
+
+# --- helpers ------------------------------------------------------------------
+
+port_in_use() {
+  local port="$1"
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltn "( sport = :$port )" 2>/dev/null | grep -q ":$port"
+    return $?
+  fi
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1
+    return $?
+  fi
+  # bash /dev/tcp: connection success means something is listening
+  (echo >/dev/tcp/127.0.0.1/"$port") >/dev/null 2>&1
+}
+
+port_holder() {
+  local port="$1"
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -iTCP:"$port" -sTCP:LISTEN -n -P 2>/dev/null | awk 'NR>1 {print; exit}'
+    return
+  fi
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltnp "( sport = :$port )" 2>/dev/null | awk 'NR>1 {print; exit}'
+    return
+  fi
+  echo "(install lsof or ss to see the process)"
+}
+
+require_port_free() {
+  local port="$1"
+  local label="$2"
+  if port_in_use "$port"; then
+    die "$label port $port is already in use: $(port_holder "$port")
+Free the port, or change API_PORT / WEB_PORT in $CONFIG_FILE (no automatic port hop)."
+  fi
+}
+
+wait_for_http() {
+  local url="$1"
+  local attempts="${2:-60}"
+  local i
+  for ((i = 1; i <= attempts; i++)); do
+    if command -v curl >/dev/null 2>&1; then
+      if curl -fsS --max-time 1 "$url" >/dev/null 2>&1; then
+        return 0
+      fi
+    else
+      # Fallback: TCP connect only
+      local host port
+      host="$(echo "$url" | sed -E 's#https?://([^:/]+).*#\1#')"
+      port="$(echo "$url" | sed -E 's#https?://[^:/]+:([0-9]+).*#\1#')"
+      if (echo >/dev/tcp/"$host"/"$port") >/dev/null 2>&1; then
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+open_browser() {
+  local url="$1"
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    open "$url" >/dev/null 2>&1 || true
+  elif command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$url" >/dev/null 2>&1 || true
+  fi
+}
+
+resolve_compose() {
+  if ! command -v docker >/dev/null 2>&1; then
+    return 1
+  fi
+  if docker compose version >/dev/null 2>&1; then
+    COMPOSE=(docker compose)
+    return 0
+  fi
+  if docker-compose version >/dev/null 2>&1; then
+    COMPOSE=(docker-compose)
+    return 0
+  fi
+  return 1
+}
+
+ensure_postgres() {
+  if ! resolve_compose; then
+    die "docker compose is required to start Postgres"
+  fi
+
+  (
+    cd "$APP_DIR"
+    POSTGRES_HOST_PORT="$POSTGRES_HOST_PORT" "${COMPOSE[@]}" up -d
+  )
+
+  local i
+  for ((i = 1; i <= 60; i++)); do
+    if (
+      cd "$APP_DIR"
+      POSTGRES_HOST_PORT="$POSTGRES_HOST_PORT" "${COMPOSE[@]}" exec -T postgres \
+        pg_isready -U user -d ai-ui-comparator-opencode >/dev/null 2>&1
+    ); then
+      return 0
+    fi
+    sleep 1
+  done
+  die "Postgres did not become ready. Check: docker compose -f $APP_DIR/docker-compose.yml ps"
+}
+
+stop_postgres() {
+  if [[ -z "${APP_DIR:-}" ]] || [[ ! -d "$APP_DIR" ]]; then
+    info "Skipping Postgres teardown (APP_DIR unset or missing)."
+    return 0
+  fi
+  if ! resolve_compose; then
+    info "docker compose not available; skipping Postgres teardown."
+    return 0
+  fi
+
+  info "Stopping Postgres..."
+  (
+    cd "$APP_DIR"
+    POSTGRES_HOST_PORT="$POSTGRES_HOST_PORT" "${COMPOSE[@]}" down
+  ) || info "Postgres teardown failed (container may already be stopped)."
+}
+
+# --- commands -----------------------------------------------------------------
+
+cmd_start() {
+  load_config
+  require_api_key
+
+  [[ -d "$APP_DIR" ]] || die "APP_DIR does not exist: $APP_DIR"
+  [[ -f "$APP_DIR/package.json" ]] || die "APP_DIR does not look like the app install: $APP_DIR"
+
+  mkdir -p "$CACHE_DIR" "$SESSION_WORK_ROOT"
+
+  if [[ -f "$PID_FILE" ]]; then
+    local old_pid
+    old_pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [[ -n "$old_pid" ]] && kill -0 "$old_pid" 2>/dev/null; then
+      die "already running (pid $old_pid). Use: $APP_NAME stop"
+    fi
+    rm -f "$PID_FILE"
+  fi
+
+  require_port_free "$API_PORT" "API"
+  require_port_free "$WEB_PORT" "Web UI"
+
+  info "Ensuring Postgres is up..."
+  ensure_postgres
+
+  info "Starting API (port $API_PORT) and web UI (port $WEB_PORT)..."
+  info "Working dir: $APP_DIR"
+  info "Sessions:    $SESSION_WORK_ROOT"
+  info "Press Ctrl+C to stop API, web UI, and Postgres."
+
+  (
+    if wait_for_http "http://localhost:${WEB_PORT}" 90; then
+      info "Opening http://localhost:${WEB_PORT}"
+      open_browser "http://localhost:${WEB_PORT}"
+    else
+      info "Web UI did not respond in time; open http://localhost:${WEB_PORT} manually."
+    fi
+  ) &
+  local opener_pid=$!
+  local dev_pid=""
+
+  cleanup() {
+    local ec=$?
+    kill "${opener_pid-}" 2>/dev/null || true
+    if [[ -n "${dev_pid-}" ]] && kill -0 "$dev_pid" 2>/dev/null; then
+      # Kill the process group started under job control.
+      kill -TERM -- "-$dev_pid" 2>/dev/null || kill -TERM "$dev_pid" 2>/dev/null || true
+      wait "$dev_pid" 2>/dev/null || true
+    fi
+    rm -f "$PID_FILE"
+    stop_postgres
+    exit "$ec"
+  }
+  trap cleanup EXIT INT TERM
+
+  cd "$APP_DIR"
+  # Job control: background job gets its own process group (for stop / Ctrl+C).
+  set -m
+  pnpm dev:all &
+  dev_pid=$!
+  echo "$dev_pid" >"$PID_FILE"
+  set +m
+
+  # Wait in foreground so Ctrl+C hits this script and the trap stops the stack.
+  # Capture status without letting set -e fire the EXIT trap mid-teardown.
+  local ec=0
+  wait "$dev_pid" || ec=$?
+  trap - EXIT INT TERM
+  kill "${opener_pid-}" 2>/dev/null || true
+  rm -f "$PID_FILE"
+  stop_postgres
+  exit "$ec"
+}
+
+cmd_stop() {
+  load_config
+  mkdir -p "$CACHE_DIR"
+
+  if [[ ! -f "$PID_FILE" ]]; then
+    info "Not running (no pid file at $PID_FILE)."
+  else
+    local pid
+    pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [[ -z "$pid" ]]; then
+      rm -f "$PID_FILE"
+      info "Stale pid file removed."
+    elif ! kill -0 "$pid" 2>/dev/null; then
+      rm -f "$PID_FILE"
+      info "Process $pid is not running; cleaned up pid file."
+    else
+      info "Stopping $APP_NAME (pid $pid)..."
+      # Kill the process group so concurrently children exit too.
+      kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+
+      local i
+      for ((i = 1; i <= 20; i++)); do
+        if ! kill -0 "$pid" 2>/dev/null; then
+          break
+        fi
+        sleep 0.25
+      done
+
+      if kill -0 "$pid" 2>/dev/null; then
+        kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+      fi
+
+      rm -f "$PID_FILE"
+      info "Stopped API and web UI."
+    fi
+  fi
+
+  stop_postgres
+}
+
+cmd_status() {
+  load_config
+
+  echo "Config:  $CONFIG_FILE"
+  echo "App dir: ${APP_DIR:-"(unset)"}"
+  echo "API:     http://localhost:${API_PORT:-3000}"
+  echo "Web UI:  http://localhost:${WEB_PORT:-5173}"
+  echo "Sessions:${SESSION_WORK_ROOT:-"(unset)"}"
+  echo
+
+  if [[ -f "$PID_FILE" ]]; then
+    local pid
+    pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      echo "Process: running (pid $pid)"
+    else
+      echo "Process: not running (stale pid file)"
+    fi
+  else
+    echo "Process: not running"
+  fi
+
+  if port_in_use "${API_PORT:-3000}"; then
+    echo "API port ${API_PORT:-3000}: in use — $(port_holder "${API_PORT:-3000}")"
+  else
+    echo "API port ${API_PORT:-3000}: free"
+  fi
+
+  if port_in_use "${WEB_PORT:-5173}"; then
+    echo "Web port ${WEB_PORT:-5173}: in use — $(port_holder "${WEB_PORT:-5173}")"
+  else
+    echo "Web port ${WEB_PORT:-5173}: free"
+  fi
+
+  echo
+  if command -v docker >/dev/null 2>&1; then
+    docker ps --filter "name=ai-ui-comparator-opencode-postgres" --format "Postgres: {{.Status}} ({{.Names}})" 2>/dev/null \
+      || echo "Postgres: (docker ps failed)"
+  else
+    echo "Postgres: docker not available"
+  fi
+}
+
+cmd_help() {
+  cat <<EOF
+Usage: $APP_NAME [command]
+
+Commands:
+  start     Start API + web UI (default). Ensures Docker Postgres is up.
+  stop      Stop API + web UI and tear down Docker Postgres.
+  status    Show ports, pid, and Postgres container status.
+  help      Show this help.
+
+Config: $CONFIG_FILE
+EOF
+}
+
+main() {
+  local cmd="${1:-start}"
+  case "$cmd" in
+    start | "") cmd_start ;;
+    stop) cmd_stop ;;
+    status) cmd_status ;;
+    help | -h | --help) cmd_help ;;
+    *)
+      die "unknown command: $cmd (try: $APP_NAME help)"
+      ;;
+  esac
+}
+
+main "${1:-}"

@@ -1,7 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
-
-const API_BASE = "http://localhost:3000";
+import { API_BASE } from "@/lib/api-base";
 
 // ==================== TYPES ====================
 

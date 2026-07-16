@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-
-const API_BASE = "http://localhost:3000";
+import { API_BASE } from "@/lib/api-base";
 
 const MAX_PROGRESS_STEPS = 200;
 

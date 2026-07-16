@@ -95,9 +95,40 @@ on a managed port when local development gets messy.
 
 ## Getting Started
 
+### Quick install (Linux / macOS)
+
+Prerequisites: Node.js 20+, `pnpm` (or Node with corepack), Docker with Compose, and an OpenRouter API key.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ashutoshbind15/ai-ui-comparator/main/install.sh | bash
+ai-ui-comparator
+```
+
+Non-interactive:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ashutoshbind15/ai-ui-comparator/main/install.sh | bash -s -- --yes
+```
+
+(`OPENROUTER_API_KEY` must already be set when using `--yes`.)
+
+The installer clones the app under `~/.local/share/ai-ui-comparator/app` (XDG data), writes `~/.config/ai-ui-comparator/config.env`, starts Postgres via Docker Compose, and puts `ai-ui-comparator` on your PATH (`~/.local/bin`). Session workdirs go under `~/.cache/ai-ui-comparator/sessions`.
+
+Windows is not supported in v1.
+
+| Command | Behavior |
+|---|---|
+| `ai-ui-comparator` | Start API + web UI, open the browser |
+| `ai-ui-comparator stop` | Stop API + UI and tear down Docker Postgres |
+| `ai-ui-comparator status` | Ports, pid, Postgres container |
+
+Defaults: API `3000`, web UI `5173`, Postgres host port `5432`. Override in `config.env` (`API_PORT`, `WEB_PORT`, `POSTGRES_HOST_PORT`, `VITE_API_BASE`).
+
+### Contributor / from-source setup
+
 Prerequisites:
 
-- Node.js and `pnpm`
+- Node.js 20+ and `pnpm`
 - Docker, or another local PostgreSQL instance
 - An OpenRouter API key
 
@@ -113,6 +144,9 @@ The example uses:
 SESSION_WORK_ROOT=/tmp/agent-sessions
 DATABASE_URL=postgresql://user:password@localhost:5432/ai-ui-comparator-opencode
 OPENROUTER_API_KEY=sk-or-...
+API_PORT=3000
+WEB_PORT=5173
+POSTGRES_HOST_PORT=5432
 ```
 
 Start PostgreSQL and install dependencies:
@@ -121,7 +155,6 @@ Start PostgreSQL and install dependencies:
 docker compose up -d
 pnpm install
 pnpm db:push
-pnpm db:seed
 ```
 
 Run the API and UI:
@@ -130,7 +163,9 @@ Run the API and UI:
 pnpm dev:all
 ```
 
-The API runs on `http://localhost:3000`. The web UI is served by Vite.
+Or from a checkout after writing config: `./scripts/ai-ui-comparator`.
+
+The API defaults to `http://localhost:3000`. The web UI defaults to Vite on `5173`. Set `VITE_API_BASE` when the API is not on port 3000.
 
 ## Useful Commands
 
@@ -141,7 +176,6 @@ pnpm dev:all      # API and UI together
 pnpm typecheck    # TypeScript project references
 pnpm fmt          # Format the repo
 pnpm db:push      # Push the Drizzle schema
-pnpm db:seed      # Seed prompt library data
 ```
 
 ## Project Layout
