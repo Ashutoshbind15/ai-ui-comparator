@@ -6,10 +6,13 @@ import type { Batch, BatchWithoutSessions } from "@/hooks/queries";
 import { BatchSelector } from "./BatchSelector";
 import { AddModelsToBatchDialog } from "./AddModelsToBatch";
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
 export type RunsHeaderProps = {
   batches: BatchWithoutSessions[] | undefined;
@@ -58,79 +61,76 @@ export function RunsHeader({
           )}
 
           {summary && sessionInputs.length > 0 && (
-            <Popover>
-              <PopoverTrigger asChild>
+            <Dialog>
+              <DialogTrigger asChild>
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="gap-1.5 text-muted-foreground min-w-0"
+                  className="min-w-0 gap-1.5 text-muted-foreground"
                 >
-                  <Info className="w-3.5 h-3.5 shrink-0" />
+                  <Info className="h-3.5 w-3.5 shrink-0" />
                   <span className="max-w-[180px] truncate text-xs">
                     {singleInput
                       ? singleInput.promptTitle || "Prompt details"
                       : `${sessionInputs.length} session inputs`}
                   </span>
                 </Button>
-              </PopoverTrigger>
-              <PopoverContent align="start" className="w-96">
+              </DialogTrigger>
+              <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                  <DialogTitle>
+                    {singleInput
+                      ? singleInput.promptTitle || "Prompt details"
+                      : "Session inputs"}
+                  </DialogTitle>
+                  <DialogDescription>
+                    {singleInput
+                      ? "Shared prompt and starter for this batch."
+                      : `${sessionInputs.length} distinct prompt/template combinations.`}
+                  </DialogDescription>
+                </DialogHeader>
+
                 {singleInput ? (
-                  <div className="space-y-3">
-                    <div>
-                      <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
-                        Prompt
-                      </p>
-                      {singleInput.promptTitle && (
-                        <p className="font-semibold text-sm mt-1">
-                          {singleInput.promptTitle}
-                        </p>
-                      )}
-                    </div>
+                  <div className="space-y-4">
                     {singleInput.promptText && (
-                      <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-foreground/80 max-h-48 overflow-y-auto">
+                      <pre className="max-h-[min(40vh,20rem)] overflow-y-auto whitespace-pre-wrap rounded-md bg-muted/40 px-3 py-2.5 font-mono text-xs leading-relaxed text-foreground/80">
                         {singleInput.promptText}
                       </pre>
                     )}
-                    <div className="flex items-center gap-2 pt-2 border-t">
-                      <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                         Template
                       </span>
-                      <Badge variant="secondary" className="text-xs font-mono">
+                      <Badge variant="secondary" className="font-mono text-xs">
                         {singleInput.starterTemplate}
                       </Badge>
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-3">
-                    <p className="text-sm text-muted-foreground">
-                      This batch contains {sessionInputs.length} distinct
-                      prompt/template combinations.
-                    </p>
-                    <div className="space-y-2 max-h-64 overflow-y-auto">
-                      {sessionInputs.map((input) => (
-                        <div
-                          key={`${input.promptId}-${input.starterTemplate}`}
-                          className="rounded-md border p-3 space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-3">
-                            <p className="text-sm font-medium truncate">
-                              {input.promptTitle || "Untitled prompt"}
-                            </p>
-                            <Badge variant="outline" className="shrink-0">
-                              {input.sessionCount} session
-                              {input.sessionCount === 1 ? "" : "s"}
-                            </Badge>
-                          </div>
-                          <p className="text-xs text-muted-foreground font-mono">
-                            {input.starterTemplate}
+                  <div className="max-h-[min(50vh,24rem)] space-y-4 overflow-y-auto">
+                    {sessionInputs.map((input) => (
+                      <div
+                        key={`${input.promptId}-${input.starterTemplate}`}
+                        className="space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="truncate text-sm font-medium">
+                            {input.promptTitle || "Untitled prompt"}
                           </p>
+                          <Badge variant="outline" className="shrink-0">
+                            {input.sessionCount} session
+                            {input.sessionCount === 1 ? "" : "s"}
+                          </Badge>
                         </div>
-                      ))}
-                    </div>
+                        <p className="font-mono text-xs text-muted-foreground">
+                          {input.starterTemplate}
+                        </p>
+                      </div>
+                    ))}
                   </div>
                 )}
-              </PopoverContent>
-            </Popover>
+              </DialogContent>
+            </Dialog>
           )}
 
           {batchKindLabel && (
@@ -143,7 +143,7 @@ export function RunsHeader({
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex shrink-0 items-center gap-2">
           {selectedBatchId && (
             <Button
               variant="outline"
@@ -157,7 +157,7 @@ export function RunsHeader({
                   : "Add models is only available for single-input batches"
               }
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Add models</span>
             </Button>
           )}
@@ -170,9 +170,9 @@ export function RunsHeader({
               disabled={runBatchPending}
             >
               {runBatchPending ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
+                <Loader2 className="h-3 w-3 animate-spin" />
               ) : (
-                <Play className="w-3 h-3" />
+                <Play className="h-3 w-3" />
               )}
               Run
             </Button>
@@ -187,9 +187,9 @@ export function RunsHeader({
               disabled={deleteBatchPending}
             >
               {deleteBatchPending ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
+                <Loader2 className="h-3 w-3 animate-spin" />
               ) : (
-                <Trash2 className="w-3 h-3" />
+                <Trash2 className="h-3 w-3" />
               )}
               <span className="hidden sm:inline">Delete</span>
             </Button>

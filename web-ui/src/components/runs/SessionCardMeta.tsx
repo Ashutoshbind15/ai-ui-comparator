@@ -1,10 +1,13 @@
 import { Badge } from "@/components/ui/badge";
 import { Info } from "lucide-react";
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import type { Session } from "@/hooks/queries";
 import { DevServerStatusBadge } from "./DevServerStatusBadge";
 import { SessionStatusBadge } from "./SessionStatusBadge";
@@ -39,67 +42,83 @@ export function SessionCardMeta({
           </span>
         )}
       </div>
-      <Popover>
-        <PopoverTrigger asChild>
+      <Dialog>
+        <DialogTrigger asChild>
           <button
             className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="Session details"
           >
             <Info className="w-4 h-4" />
           </button>
-        </PopoverTrigger>
-        <PopoverContent
-          className="w-auto p-3 flex flex-col gap-3"
-          align="start"
-        >
-          <div className="flex items-center justify-between gap-6">
-            <span className="text-sm text-muted-foreground">Prompt</span>
-            <Badge variant="outline" className="max-w-[220px] truncate">
+        </DialogTrigger>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="truncate pr-6">
+              {session.providerId}/{session.modelId}
+            </DialogTitle>
+            <DialogDescription>
               {session.promptTitle || "Untitled prompt"}
-            </Badge>
-          </div>
-          <div className="flex items-center justify-between gap-6">
-            <span className="text-sm text-muted-foreground">Template</span>
-            <Badge variant="outline" className="max-w-[220px] truncate">
-              {session.starterTemplate}
-            </Badge>
-          </div>
-          {session.thinkingLevel && session.thinkingLevel !== "off" && (
-            <div className="flex items-center justify-between gap-6">
-              <span className="text-sm text-muted-foreground">Reasoning</span>
-              <Badge variant="outline" className="text-xs capitalize">
-                {session.thinkingLevel}
-              </Badge>
+              {showBatchName && session.batchName
+                ? ` · ${session.batchName}`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <dl className="grid gap-3 text-sm">
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-muted-foreground">Template</dt>
+                <dd>
+                  <Badge variant="outline" className="max-w-[220px] truncate">
+                    {session.starterTemplate}
+                  </Badge>
+                </dd>
+              </div>
+              {session.thinkingLevel && session.thinkingLevel !== "off" && (
+                <div className="flex items-center justify-between gap-4">
+                  <dt className="text-muted-foreground">Reasoning</dt>
+                  <dd>
+                    <Badge variant="outline" className="text-xs capitalize">
+                      {session.thinkingLevel}
+                    </Badge>
+                  </dd>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-muted-foreground">Session Status</dt>
+                <dd>
+                  <SessionStatusBadge status={session.status} />
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-muted-foreground">Dev Server</dt>
+                <dd>
+                  <DevServerStatusBadge status={session.devServerStatus} />
+                </dd>
+              </div>
+              {session.port && (
+                <div className="flex items-center justify-between gap-4">
+                  <dt className="text-muted-foreground">Port</dt>
+                  <dd>
+                    <Badge variant="outline" className="text-xs">
+                      {session.port}
+                    </Badge>
+                  </dd>
+                </div>
+              )}
+            </dl>
+
+            <div className="space-y-2 border-t pt-4">
+              <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                Prompt Text
+              </p>
+              <pre className="max-h-[min(40vh,20rem)] overflow-y-auto whitespace-pre-wrap rounded-md bg-muted/40 px-3 py-2.5 font-mono text-xs leading-relaxed text-foreground/80">
+                {session.promptText || "No prompt text"}
+              </pre>
             </div>
-          )}
-          <div className="flex items-center justify-between gap-6">
-            <span className="text-sm text-muted-foreground">
-              Session Status
-            </span>
-            <SessionStatusBadge status={session.status} />
           </div>
-          <div className="flex items-center justify-between gap-6">
-            <span className="text-sm text-muted-foreground">Dev Server</span>
-            <DevServerStatusBadge status={session.devServerStatus} />
-          </div>
-          {session.port && (
-            <div className="flex items-center justify-between gap-6">
-              <span className="text-sm text-muted-foreground">Port</span>
-              <Badge variant="outline" className="text-xs">
-                {session.port}
-              </Badge>
-            </div>
-          )}
-          <div className="border-t pt-3">
-            <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-2">
-              Prompt Text
-            </p>
-            <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-foreground/80">
-              {session.promptText}
-            </pre>
-          </div>
-        </PopoverContent>
-      </Popover>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -894,52 +894,54 @@ export default function Requests() {
                   </div>
                 ) : (
                   <>
-                    <div className="flex flex-wrap gap-2">
-                      {filteredModels.map((model: ModelConfig) => {
-                        const isSelected = selectedModels.some(
-                          (selected) =>
-                            selected.modelId === model.id &&
-                            selected.providerId === model.providerId,
-                        );
-                        return (
-                          <button
-                            key={`${model.id}-${model.providerId}`}
-                            type="button"
-                            onClick={() =>
-                              toggleModel(model.id, model.providerId)
-                            }
-                            disabled={isSubmitting}
-                            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-all duration-150 select-none ${
-                              isSelected
-                                ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                                : "border-border bg-background hover:border-primary/50 hover:bg-muted"
-                            } disabled:cursor-not-allowed disabled:opacity-50`}
-                          >
-                            <span
-                              className={`flex size-4 shrink-0 items-center justify-center rounded border transition-colors duration-150 ${
+                    <div className="h-[min(22rem,50vh)] overflow-y-auto overscroll-contain rounded-lg border bg-muted/20 p-3">
+                      <div className="flex flex-wrap content-start gap-2">
+                        {filteredModels.map((model: ModelConfig) => {
+                          const isSelected = selectedModels.some(
+                            (selected) =>
+                              selected.modelId === model.id &&
+                              selected.providerId === model.providerId,
+                          );
+                          return (
+                            <button
+                              key={`${model.id}-${model.providerId}`}
+                              type="button"
+                              onClick={() =>
+                                toggleModel(model.id, model.providerId)
+                              }
+                              disabled={isSubmitting}
+                              className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-all duration-150 select-none ${
                                 isSelected
-                                  ? "border-primary-foreground/30 bg-primary-foreground/20"
-                                  : "border-muted-foreground/30"
-                              }`}
+                                  ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                  : "border-border bg-background hover:border-primary/50 hover:bg-muted"
+                              } disabled:cursor-not-allowed disabled:opacity-50`}
                             >
-                              {isSelected && <Check className="size-3" />}
-                            </span>
-                            <span className="font-medium">
-                              {model.modelName}
-                            </span>
-                            <Badge
-                              variant="secondary"
-                              className={`px-1.5 py-0 text-[10px] ${
-                                isSelected
-                                  ? "border-0 bg-primary-foreground/20 text-primary-foreground"
-                                  : ""
-                              }`}
-                            >
-                              {model.providerName}
-                            </Badge>
-                          </button>
-                        );
-                      })}
+                              <span
+                                className={`flex size-4 shrink-0 items-center justify-center rounded border transition-colors duration-150 ${
+                                  isSelected
+                                    ? "border-primary-foreground/30 bg-primary-foreground/20"
+                                    : "border-muted-foreground/30"
+                                }`}
+                              >
+                                {isSelected && <Check className="size-3" />}
+                              </span>
+                              <span className="font-medium">
+                                {model.modelName}
+                              </span>
+                              <Badge
+                                variant="secondary"
+                                className={`px-1.5 py-0 text-[10px] ${
+                                  isSelected
+                                    ? "border-0 bg-primary-foreground/20 text-primary-foreground"
+                                    : ""
+                                }`}
+                              >
+                                {model.providerName}
+                              </Badge>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                     {selectedModels.some((sel) =>
                       availableModels.some(
@@ -1051,50 +1053,52 @@ export default function Requests() {
                   </div>
                 ) : (
                   <>
-                    <div className="flex flex-wrap gap-2">
-                      {filteredModels.map((model: ModelConfig) => {
-                        const isSelected =
-                          selectedSingleModel?.modelId === model.id &&
-                          selectedSingleModel.providerId === model.providerId;
-                        return (
-                          <button
-                            key={`${model.id}-${model.providerId}`}
-                            type="button"
-                            onClick={() =>
-                              toggleSingleModel(model.id, model.providerId)
-                            }
-                            disabled={isSubmitting}
-                            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-all duration-150 select-none ${
-                              isSelected
-                                ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                                : "border-border bg-background hover:border-primary/50 hover:bg-muted"
-                            } disabled:cursor-not-allowed disabled:opacity-50`}
-                          >
-                            <span
-                              className={`flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150 ${
+                    <div className="h-[min(22rem,50vh)] overflow-y-auto overscroll-contain rounded-lg border bg-muted/20 p-3">
+                      <div className="flex flex-wrap content-start gap-2">
+                        {filteredModels.map((model: ModelConfig) => {
+                          const isSelected =
+                            selectedSingleModel?.modelId === model.id &&
+                            selectedSingleModel.providerId === model.providerId;
+                          return (
+                            <button
+                              key={`${model.id}-${model.providerId}`}
+                              type="button"
+                              onClick={() =>
+                                toggleSingleModel(model.id, model.providerId)
+                              }
+                              disabled={isSubmitting}
+                              className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-all duration-150 select-none ${
                                 isSelected
-                                  ? "border-primary-foreground/30 bg-primary-foreground/20"
-                                  : "border-muted-foreground/30"
-                              }`}
+                                  ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                  : "border-border bg-background hover:border-primary/50 hover:bg-muted"
+                              } disabled:cursor-not-allowed disabled:opacity-50`}
                             >
-                              {isSelected && <Check className="size-3" />}
-                            </span>
-                            <span className="font-medium">
-                              {model.modelName}
-                            </span>
-                            <Badge
-                              variant="secondary"
-                              className={`px-1.5 py-0 text-[10px] ${
-                                isSelected
-                                  ? "border-0 bg-primary-foreground/20 text-primary-foreground"
-                                  : ""
-                              }`}
-                            >
-                              {model.providerName}
-                            </Badge>
-                          </button>
-                        );
-                      })}
+                              <span
+                                className={`flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150 ${
+                                  isSelected
+                                    ? "border-primary-foreground/30 bg-primary-foreground/20"
+                                    : "border-muted-foreground/30"
+                                }`}
+                              >
+                                {isSelected && <Check className="size-3" />}
+                              </span>
+                              <span className="font-medium">
+                                {model.modelName}
+                              </span>
+                              <Badge
+                                variant="secondary"
+                                className={`px-1.5 py-0 text-[10px] ${
+                                  isSelected
+                                    ? "border-0 bg-primary-foreground/20 text-primary-foreground"
+                                    : ""
+                                }`}
+                              >
+                                {model.providerName}
+                              </Badge>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                     {selectedSingleModel &&
                       singleModelReasoningMeta?.supportsReasoning && (
