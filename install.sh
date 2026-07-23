@@ -2,7 +2,11 @@
 # Install AI UI Comparator from GitHub into XDG data dirs and put
 # `ai-ui-comparator` on PATH.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Ashutoshbind15/ai-ui-comparator/main/install.sh | bash
+#   OPENROUTER_API_KEY=sk-or-... \
+#     curl -fsSL https://raw.githubusercontent.com/Ashutoshbind15/ai-ui-comparator/main/install.sh | bash
+#
+# Or download and run in a TTY to be prompted for the key:
+#   curl -fsSL .../install.sh -o install.sh && bash install.sh
 #
 set -euo pipefail
 
@@ -42,7 +46,7 @@ Options:
   -h, --help            Show this help
 
 Environment:
-  OPENROUTER_API_KEY    Used when present (skips prompt)
+  OPENROUTER_API_KEY    Required for curl|bash (no TTY prompt); skips prompt when set
   AI_UI_COMPARATOR_HOME Override data root (same as --prefix)
 EOF
 }

@@ -99,18 +99,40 @@ on a managed port when local development gets messy.
 
 Prerequisites: Node.js 20+, `pnpm` (or Node with corepack), Docker with Compose, and an OpenRouter API key.
 
+Agent sessions also need OS sandbox tools from `@anthropic-ai/sandbox-runtime`. You do not need to pre-install them for the installer — start the app (`ai-ui-comparator` / `pnpm dev:server`) and the server runs `SandboxManager.checkDependencies()`, which reports anything missing. Typical packages:
+
+| OS | Packages |
+|---|---|
+| Linux (Ubuntu/Debian) | `bubblewrap`, `socat`, `ripgrep` (`apt-get install`) |
+| Linux (Fedora) | `bubblewrap`, `socat`, `ripgrep` (`dnf install`) |
+| Linux (Arch) | `bubblewrap`, `socat`, `ripgrep` (`pacman -S`) |
+| macOS | Seatbelt is built-in; `ripgrep` if the check asks for it (`brew install ripgrep`) |
+
+On Ubuntu 24.04+, if the sandbox still fails after those packages are present, try:
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Ashutoshbind15/ai-ui-comparator/main/install.sh | bash
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+```
+
+`curl | bash` has no interactive stdin, so set the key in the environment:
+
+```bash
+OPENROUTER_API_KEY=sk-or-... curl -fsSL https://raw.githubusercontent.com/Ashutoshbind15/ai-ui-comparator/main/install.sh | bash
 ai-ui-comparator
 ```
 
-Non-interactive:
+Non-interactive (`--yes` also requires the key in the environment):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Ashutoshbind15/ai-ui-comparator/main/install.sh | bash -s -- --yes
+OPENROUTER_API_KEY=sk-or-... curl -fsSL https://raw.githubusercontent.com/Ashutoshbind15/ai-ui-comparator/main/install.sh | bash -s -- --yes
 ```
 
-(`OPENROUTER_API_KEY` must already be set when using `--yes`.)
+To be prompted for the key instead, download and run the script in a terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ashutoshbind15/ai-ui-comparator/main/install.sh -o install.sh
+bash install.sh
+```
 
 The installer clones the app under `~/.local/share/ai-ui-comparator/app` (XDG data), writes `~/.config/ai-ui-comparator/config.env`, starts Postgres via Docker Compose, and puts `ai-ui-comparator` on your PATH (`~/.local/bin`). Session workdirs go under `~/.cache/ai-ui-comparator/sessions`.
 
@@ -131,6 +153,8 @@ Prerequisites:
 - Node.js 20+ and `pnpm`
 - Docker, or another local PostgreSQL instance
 - An OpenRouter API key
+
+Sandbox OS packages are checked at server startup (same table as quick install).
 
 Create `server/.env`:
 

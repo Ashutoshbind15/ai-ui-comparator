@@ -1,6 +1,7 @@
 import express from "express";
 import "dotenv/config";
 import cors from "cors";
+import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import { killAllAgentWorkers } from "./agent/agent-runner";
 import { validateSessionWorkRootAtStartup } from "./session-paths";
 import infoRoutes from "./routes/info";
@@ -38,6 +39,20 @@ try {
 if (!process.env.OPENROUTER_API_KEY?.trim()) {
   console.error("[server] OPENROUTER_API_KEY must be set");
   process.exit(1);
+}
+
+{
+  const deps = SandboxManager.checkDependencies();
+  if (deps.errors.length > 0) {
+    console.error(
+      "[server] Sandbox dependencies not available:",
+      deps.errors.join(", "),
+    );
+    process.exit(1);
+  }
+  for (const warning of deps.warnings) {
+    console.warn("[server] Sandbox warning:", warning);
+  }
 }
 
 function shutdown(signal: string) {
