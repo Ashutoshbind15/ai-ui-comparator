@@ -181,10 +181,15 @@ install_sources() {
   local clone_url="https://github.com/${GITHUB_REPO}.git"
 
   if [[ -d "$APP_DIR/.git" ]] && command -v git >/dev/null 2>&1; then
+    # Treat APP_DIR as a disposable install tree: match remote exactly so
+    # force-pushes and rewritten history still update cleanly. Local edits
+    # under APP_DIR are discarded (config/sessions live outside this tree).
     info "Updating existing git checkout in $APP_DIR..."
     git -C "$APP_DIR" fetch --depth 1 origin "$REPO_BRANCH"
-    git -C "$APP_DIR" checkout "$REPO_BRANCH"
-    git -C "$APP_DIR" pull --ff-only origin "$REPO_BRANCH"
+    # -f discards dirty tracked files so checkout isn't blocked; clean drops untracked.
+    git -C "$APP_DIR" checkout -f -B "$REPO_BRANCH" "origin/$REPO_BRANCH"
+    git -C "$APP_DIR" reset --hard "origin/$REPO_BRANCH"
+    git -C "$APP_DIR" clean -fd
     return
   fi
 
