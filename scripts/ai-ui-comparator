@@ -83,6 +83,17 @@ require_api_key() {
   fi
 }
 
+require_sandbox_deps() {
+  command -v pnpm >/dev/null 2>&1 || die "pnpm is required but not on PATH"
+  [[ -f "$APP_DIR/server/src/check-sandbox-deps.ts" ]] ||
+    die "missing $APP_DIR/server/src/check-sandbox-deps.ts (is APP_DIR a full app install?)"
+
+  info "Checking sandbox OS tools via SandboxManager.checkDependencies..."
+  if ! (cd "$APP_DIR" && pnpm --filter server run check:sandbox-deps); then
+    die "Sandbox dependencies missing. Fix the packages listed above, then retry."
+  fi
+}
+
 # --- helpers ------------------------------------------------------------------
 
 port_in_use() {
@@ -338,6 +349,8 @@ cmd_start() {
 
   [[ -d "$APP_DIR" ]] || die "APP_DIR does not exist: $APP_DIR"
   [[ -f "$APP_DIR/package.json" ]] || die "APP_DIR does not look like the app install: $APP_DIR"
+
+  require_sandbox_deps
 
   mkdir -p "$CACHE_DIR" "$SESSION_WORK_ROOT"
 
