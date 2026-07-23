@@ -69,9 +69,9 @@ done
 
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
 case "$OS" in
-  linux | darwin) ;;
+  linux) ;;
   *)
-    die "Unsupported OS: $(uname -s). AI UI Comparator v1 supports Linux and macOS only."
+    die "Unsupported OS: $(uname -s). AI UI Comparator v1 supports Linux only."
     ;;
 esac
 

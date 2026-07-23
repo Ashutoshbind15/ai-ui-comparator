@@ -5,6 +5,9 @@
  * and lifecycle status.  A single `Map<sessionId, RuntimeEntry>` is the sole
  * source of truth -- there are no separate port or process maps.
  *
+ * Detached Vite children are also tracked on disk and via environment markers
+ * so the CLI and the next API boot can reap orphans after a crash.
+ *
  * Port allocation and process spawning are combined into one atomic operation
  * behind a global async mutex so concurrent batch-runs can never hand out the
  * same port or double-start a session.
@@ -20,6 +23,17 @@ import fs from "fs";
 import { spawn, type ChildProcess } from "child_process";
 import { Mutex } from "async-mutex";
 import { assertInsideWorkspaceRoot } from "./session-paths";
+import {
+  CHILD_ENV_MARKER,
+  CHILD_KIND_DEV_SERVER,
+  SESSION_ID_ENV,
+  clearDevServerRecord,
+  killVerifiedDevServerPid,
+  reapOrphanedDevServers,
+  writeDevServerRecord,
+} from "./child-process-tracker";
+
+export { terminateProcessOnPort } from "./child-process-tracker";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -87,16 +101,6 @@ async function findFreePort(): Promise<number | null> {
   return null;
 }
 
-/** Best-effort termination of any process listening on `port`. */
-export function terminateProcessOnPort(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const fuser = spawn("fuser", ["-k", `${port}/tcp`], { stdio: "ignore" });
-    fuser.on("close", () => resolve(true));
-    fuser.on("error", () => resolve(false));
-    setTimeout(() => resolve(true), 3000);
-  });
-}
-
 /**
  * Spawn the Vite dev server and wait for it to confirm startup.
  *
@@ -125,12 +129,17 @@ function spawnAndAwaitReady(
       resolve({ success: true });
     };
 
-    const fail = (reason: string) => {
+    const fail = async (reason: string) => {
       if (resolved) return;
       resolved = true;
       // Only clean up if we are still the current generation.
       if (isCurrentGeneration(sessionId, gen)) {
+        const pid = registry.get(sessionId)?.child?.pid;
         registry.delete(sessionId);
+        clearDevServerRecord(sessionId);
+        if (pid) {
+          await killVerifiedDevServerPid(pid, sessionId);
+        }
       }
       resolve({ success: false, error: reason });
     };
@@ -144,12 +153,17 @@ function spawnAndAwaitReady(
           cwd: directory,
           stdio: ["ignore", "pipe", "pipe"],
           detached: true,
+          env: {
+            ...process.env,
+            [CHILD_ENV_MARKER]: CHILD_KIND_DEV_SERVER,
+            [SESSION_ID_ENV]: String(sessionId),
+          },
         },
       );
     } catch (error) {
       const msg =
         error instanceof Error ? error.message : "Unknown spawn error";
-      fail(msg);
+      void fail(msg);
       return;
     }
 
@@ -160,6 +174,10 @@ function spawnAndAwaitReady(
       status: "starting",
       generation: gen,
     });
+
+    if (child.pid != null) {
+      writeDevServerRecord(sessionId, child.pid, port);
+    }
 
     // ── stdout: detect Vite's "Local:" ready line ──
 
@@ -181,7 +199,7 @@ function spawnAndAwaitReady(
         if (actualPort === port) {
           succeed();
         } else {
-          fail(
+          void fail(
             `Port mismatch: allocated ${port} but Vite bound to ${actualPort}`,
           );
         }
@@ -195,7 +213,7 @@ function spawnAndAwaitReady(
       console.error(`[Session ${sessionId}] stderr:`, output);
 
       if (FATAL_STDERR_PATTERNS.some((re) => re.test(output))) {
-        fail(`Dev server fatal error: ${output.trim()}`);
+        void fail(`Dev server fatal error: ${output.trim()}`);
       }
     });
 
@@ -203,7 +221,7 @@ function spawnAndAwaitReady(
 
     child.on("error", (error) => {
       console.error(`[Session ${sessionId}] Process error:`, error);
-      fail(error.message);
+      void fail(error.message);
     });
 
     // ── process exit ──
@@ -213,7 +231,7 @@ function spawnAndAwaitReady(
 
       if (!resolved) {
         // Exited before we confirmed startup -- always a failure.
-        fail(`Process exited with code ${code} before confirming startup`);
+        void fail(`Process exited with code ${code} before confirming startup`);
         return;
       }
 
@@ -224,6 +242,7 @@ function spawnAndAwaitReady(
           `[Session ${sessionId}] Dev server crashed (gen ${gen}) -- cleaning up`,
         );
         registry.delete(sessionId);
+        clearDevServerRecord(sessionId);
       }
     });
 
@@ -239,7 +258,7 @@ function spawnAndAwaitReady(
       if (isAlive && isCurrentGeneration(sessionId, gen)) {
         succeed();
       } else {
-        fail("Dev server did not confirm startup within 10 seconds");
+        void fail("Dev server did not confirm startup within 10 seconds");
       }
     }, 10_000);
   });
@@ -277,6 +296,7 @@ export async function startDevServer(
       }
       // Stale entry (process already dead) -- discard it.
       registry.delete(sessionId);
+      clearDevServerRecord(sessionId);
     }
 
     // ── Validate directory ──
@@ -305,13 +325,11 @@ export async function startDevServer(
 /**
  * Stop the dev server for `sessionId`.
  *
- * Stops the process group, cleans up the registry entry, and best-effort
- * terminates anything still bound to the port. Safe to call even if no server
- * is running (returns `true`).
+ * Stops the verified process group and cleans up the registry entry and disk
+ * record. Safe to call even if no server is running (returns `true`).
  */
 export async function stopDevServer(sessionId: number): Promise<boolean> {
   const entry = registry.get(sessionId);
-  const port = entry?.port;
 
   // Remove from registry first so any late callbacks from the dying process
   // see a generation mismatch and become no-ops.
@@ -319,37 +337,29 @@ export async function stopDevServer(sessionId: number): Promise<boolean> {
     registry.delete(sessionId);
   }
 
-  // Stop the process group.
+  clearDevServerRecord(sessionId);
+
   if (entry?.child?.pid) {
     console.log(
       `[Session ${sessionId}] Stopping tracked process group (PID: ${entry.child.pid})`,
     );
-    try {
-      process.kill(-entry.child.pid, "SIGTERM");
-    } catch {
-      try {
-        process.kill(-entry.child.pid, "SIGKILL");
-      } catch {
-        // already dead
-      }
-    }
-
-    // Brief grace period then force-terminate.
-    await new Promise((r) => setTimeout(r, 500));
-    try {
-      process.kill(-entry.child.pid, "SIGKILL");
-    } catch {
-      // already dead
-    }
-  }
-
-  // Belt-and-suspenders: terminate anything still on the port.
-  if (port) {
-    console.log(`[Session ${sessionId}] Terminating processes on port: ${port}`);
-    await terminateProcessOnPort(port);
+    await killVerifiedDevServerPid(entry.child.pid, sessionId);
   }
 
   return true;
+}
+
+/** Stop every in-memory dev server (graceful API shutdown). */
+export async function stopAllDevServers(): Promise<void> {
+  const sessionIds = Array.from(registry.keys());
+  for (const sessionId of sessionIds) {
+    await stopDevServer(sessionId);
+  }
+}
+
+/** Reap orphaned session Vite children from disk records and env markers. */
+export async function reapOrphanedSessionDevServers(): Promise<void> {
+  await reapOrphanedDevServers();
 }
 
 // ── Read-only queries ────────────────────────────────────────────────────────

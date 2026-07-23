@@ -1,7 +1,7 @@
 # AI UI Comparator
 
-A local developer tool for exploring how different AI models build user
-interfaces.
+A **Linux** local developer tool for exploring how different AI models build
+user interfaces.
 
 AI UI Comparator runs the same UI prompt across one or more models, or runs one
 model across a set of prompts, then shows the generated apps side by side.
@@ -67,6 +67,9 @@ The harness is intentionally minimal:
 - Completed sessions can launch local Vite servers on managed ports.
 - The dev server registry tracks session-owned ports, checks the OS for
   occupied ports, and exposes a port monitor in the UI.
+- Detached session Vite servers are tagged on disk and in `/proc` environ so
+  `ai-ui-comparator stop`, API shutdown, and the next boot can reap orphans
+  without killing unrelated dev processes on the same port range.
 
 ## Starter Templates
 
@@ -90,23 +93,31 @@ which makes visual comparison fast without leaving the results view.
 
 The server manages ports in the local range `5174-5200`. The Ports view shows
 which ports are free, which are owned by sessions, and which are occupied by
-untracked processes. It can also stop session dev servers or terminate a process
-on a managed port when local development gets messy.
+untracked processes. Automatic cleanup only stops processes tagged as
+comparator session children (via env markers and on-disk records). The Ports
+view can also stop a tracked session server or manually terminate an untracked
+listener when local development gets messy.
+
+## Platform
+
+**Linux only in v1.** Session child cleanup relies on `/proc/<pid>/environ`.
+macOS and Windows are not supported.
+
+Requires `bubblewrap`, `socat`, and `ripgrep` for the agent sandbox (see below).
 
 ## Getting Started
 
-### Quick install (Linux / macOS)
+### Quick install (Linux)
 
 Prerequisites: Node.js 20+, `pnpm` (or Node with corepack), Docker with Compose, and an OpenRouter API key.
 
 Agent sessions also need OS sandbox tools from `@anthropic-ai/sandbox-runtime`. You do not need to pre-install them for the installer — start the app (`ai-ui-comparator` / `pnpm dev:server`) and the server runs `SandboxManager.checkDependencies()`, which reports anything missing. Typical packages:
 
-| OS | Packages |
+| Distro | Packages |
 |---|---|
-| Linux (Ubuntu/Debian) | `bubblewrap`, `socat`, `ripgrep` (`apt-get install`) |
-| Linux (Fedora) | `bubblewrap`, `socat`, `ripgrep` (`dnf install`) |
-| Linux (Arch) | `bubblewrap`, `socat`, `ripgrep` (`pacman -S`) |
-| macOS | Seatbelt is built-in; `ripgrep` if the check asks for it (`brew install ripgrep`) |
+| Ubuntu / Debian | `bubblewrap`, `socat`, `ripgrep` (`apt-get install`) |
+| Fedora | `bubblewrap`, `socat`, `ripgrep` (`dnf install`) |
+| Arch | `bubblewrap`, `socat`, `ripgrep` (`pacman -S`) |
 
 On Ubuntu 24.04+, if the sandbox still fails after those packages are present, try:
 
@@ -134,15 +145,13 @@ curl -fsSL https://raw.githubusercontent.com/Ashutoshbind15/ai-ui-comparator/mai
 bash install.sh
 ```
 
-The installer clones the app under `~/.local/share/ai-ui-comparator/app` (XDG data), writes `~/.config/ai-ui-comparator/config.env`, starts Postgres via Docker Compose, and puts `ai-ui-comparator` on your PATH (`~/.local/bin`). Session workdirs go under `~/.cache/ai-ui-comparator/sessions`.
-
-Windows is not supported in v1.
+The installer clones the app under `~/.local/share/ai-ui-comparator/app` (XDG data), writes `~/.config/ai-ui-comparator/config.env`, starts Postgres via Docker Compose, and puts `ai-ui-comparator` on your PATH (`~/.local/bin`). Session workdirs go under `~/.cache/ai-ui-comparator/sessions`; child-process records live in `~/.cache/ai-ui-comparator/children`.
 
 | Command | Behavior |
 |---|---|
 | `ai-ui-comparator` | Start API + web UI, open the browser |
-| `ai-ui-comparator stop` | Stop API + UI and tear down Docker Postgres |
-| `ai-ui-comparator status` | Ports, pid, Postgres container |
+| `ai-ui-comparator stop` | Stop API + UI, session Vite children, and Docker Postgres |
+| `ai-ui-comparator status` | Ports, pid, session dev children, Postgres container |
 
 Defaults: API `3000`, web UI `5173`, Postgres host port `5432`. Override in `config.env` (`API_PORT`, `WEB_PORT`, `POSTGRES_HOST_PORT`, `VITE_API_BASE`).
 

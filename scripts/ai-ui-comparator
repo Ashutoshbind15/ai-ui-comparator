@@ -33,6 +33,11 @@ CACHE_DIR="$(xdg_cache_home)/$APP_NAME"
 CONFIG_FILE="${AI_UI_COMPARATOR_CONFIG:-$CONFIG_DIR/config.env}"
 PID_FILE="$CACHE_DIR/run.pid"
 LOG_FILE="$CACHE_DIR/run.log"
+CHILDREN_DIR="$CACHE_DIR/children"
+SESSION_PORT_START=5174
+SESSION_PORT_END=5200
+CHILD_ENV_MARKER="AI_UI_COMPARATOR_CHILD=dev-server"
+SESSION_ID_ENV="AI_UI_COMPARATOR_SESSION_ID"
 
 # --- config -------------------------------------------------------------------
 
@@ -61,6 +66,7 @@ load_config() {
   WEB_PORT="${WEB_PORT:-5173}"
   POSTGRES_HOST_PORT="${POSTGRES_HOST_PORT:-5432}"
   SESSION_WORK_ROOT="${SESSION_WORK_ROOT:-$CACHE_DIR/sessions}"
+  CHILDREN_DIR="$(dirname "$SESSION_WORK_ROOT")/children"
   DATABASE_URL="${DATABASE_URL:-postgresql://user:password@localhost:${POSTGRES_HOST_PORT}/ai-ui-comparator-opencode}"
 
   export APP_DIR API_PORT WEB_PORT POSTGRES_HOST_PORT SESSION_WORK_ROOT DATABASE_URL
@@ -203,6 +209,127 @@ stop_postgres() {
   ) || info "Postgres teardown failed (container may already be stopped)."
 }
 
+kill_pid_tree() {
+  local pid="$1"
+  [[ -n "$pid" ]] || return 0
+  if ! kill -0 "$pid" 2>/dev/null; then
+    return 0
+  fi
+
+  kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  local i
+  for ((i = 1; i <= 10; i++)); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+}
+
+json_field_number() {
+  local file="$1"
+  local field="$2"
+  if [[ ! -f "$file" ]]; then
+    return 1
+  fi
+  python3 - "$file" "$field" <<'PY' 2>/dev/null || return 1
+import json, sys
+with open(sys.argv[1]) as f:
+    data = json.load(f)
+val = data.get(sys.argv[2])
+if isinstance(val, int):
+    print(val)
+elif isinstance(val, float) and val.is_integer():
+    print(int(val))
+PY
+}
+
+process_has_dev_server_marker() {
+  local pid="$1"
+  local session_id="${2:-}"
+  local environ
+  [[ -n "$pid" ]] || return 1
+  environ="/proc/$pid/environ"
+  [[ -r "$environ" ]] || return 1
+
+  if ! tr '\0' '\n' <"$environ" | grep -qx "$CHILD_ENV_MARKER"; then
+    return 1
+  fi
+  if [[ -n "$session_id" ]]; then
+    tr '\0' '\n' <"$environ" | grep -qx "${SESSION_ID_ENV}=${session_id}" || return 1
+  fi
+  return 0
+}
+
+stop_session_children() {
+  local reaped=0
+
+  if [[ -d "$CHILDREN_DIR" ]]; then
+    local record
+    for record in "$CHILDREN_DIR"/dev-server-*.json; do
+      [[ -f "$record" ]] || continue
+      local pid port session_id
+      pid="$(json_field_number "$record" pid || true)"
+      port="$(json_field_number "$record" port || true)"
+      session_id="$(json_field_number "$record" sessionId || true)"
+      if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+        if process_has_dev_server_marker "$pid" "$session_id"; then
+          info "Stopping session dev server (session ${session_id:-?}, pid $pid, port ${port:-?})..."
+          kill_pid_tree "$pid"
+          reaped=1
+        else
+          info "Dropping stale record (pid $pid is not tagged as our dev server)..."
+        fi
+      fi
+      rm -f "$record"
+    done
+  fi
+
+  if [[ -d /proc ]]; then
+    local proc_dir pid environ
+    for proc_dir in /proc/[0-9]*; do
+      [[ -d "$proc_dir" ]] || continue
+      pid="${proc_dir#/proc/}"
+      environ="$proc_dir/environ"
+      [[ -r "$environ" ]] || continue
+      if tr '\0' '\n' <"$environ" | grep -qx "$CHILD_ENV_MARKER"; then
+        if kill -0 "$pid" 2>/dev/null; then
+          info "Stopping orphaned session dev server (pid $pid)..."
+          kill_pid_tree "$pid"
+          reaped=1
+        fi
+      fi
+    done
+  fi
+
+  if [[ "$reaped" -eq 1 ]]; then
+    info "Session dev server cleanup finished."
+  fi
+}
+
+count_session_ports_in_use() {
+  local port count=0
+  for ((port = SESSION_PORT_START; port <= SESSION_PORT_END; port++)); do
+    if port_in_use "$port"; then
+      count=$((count + 1))
+    fi
+  done
+  echo "$count"
+}
+
+count_tracked_session_children() {
+  local count=0
+  if [[ -d "$CHILDREN_DIR" ]]; then
+    local record
+    for record in "$CHILDREN_DIR"/dev-server-*.json; do
+      [[ -f "$record" ]] || continue
+      count=$((count + 1))
+    done
+  fi
+  echo "$count"
+}
+
 # --- commands -----------------------------------------------------------------
 
 cmd_start() {
@@ -222,6 +349,8 @@ cmd_start() {
     fi
     rm -f "$PID_FILE"
   fi
+
+  stop_session_children
 
   require_port_free "$API_PORT" "API"
   require_port_free "$WEB_PORT" "Web UI"
@@ -254,6 +383,7 @@ cmd_start() {
       wait "$dev_pid" 2>/dev/null || true
     fi
     rm -f "$PID_FILE"
+    stop_session_children
     stop_postgres
     exit "$ec"
   }
@@ -274,6 +404,7 @@ cmd_start() {
   trap - EXIT INT TERM
   kill "${opener_pid-}" 2>/dev/null || true
   rm -f "$PID_FILE"
+  stop_session_children
   stop_postgres
   exit "$ec"
 }
@@ -315,6 +446,7 @@ cmd_stop() {
     fi
   fi
 
+  stop_session_children
   stop_postgres
 }
 
@@ -352,6 +484,12 @@ cmd_status() {
     echo "Web port ${WEB_PORT:-5173}: free"
   fi
 
+  local session_ports tracked_children
+  session_ports="$(count_session_ports_in_use)"
+  tracked_children="$(count_tracked_session_children)"
+  echo "Session dev ports (${SESSION_PORT_START}-${SESSION_PORT_END}): ${session_ports} in use"
+  echo "Tracked session children: ${tracked_children} record(s) in $CHILDREN_DIR"
+
   echo
   if command -v docker >/dev/null 2>&1; then
     docker ps --filter "name=ai-ui-comparator-opencode-postgres" --format "Postgres: {{.Status}} ({{.Names}})" 2>/dev/null \
@@ -367,8 +505,8 @@ Usage: $APP_NAME [command]
 
 Commands:
   start     Start API + web UI (default). Ensures Docker Postgres is up.
-  stop      Stop API + web UI and tear down Docker Postgres.
-  status    Show ports, pid, and Postgres container status.
+  stop      Stop API + web UI, session Vite children, and Docker Postgres.
+  status    Show ports, pid, session dev children, and Postgres container status.
   help      Show this help.
 
 Config: $CONFIG_FILE

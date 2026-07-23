@@ -82,13 +82,24 @@ batches (1) ──▶ (N) sessions
 
 ## Key Concepts
 
+### Platform
+
+Linux only in v1. Session child verification uses `/proc/<pid>/environ` (see
+`server/src/child-process-tracker.ts`). The CLI script mirrors the same logic.
+
 ### Port Management
 
-Sessions are assigned ports from a pool (default: 5173-5182). The server tracks:
+Sessions are assigned ports from a pool (`5174-5200`). The server tracks:
 
 - Which ports are in use
 - Which session owns each port
-- Dev server PIDs for cleanup
+- Dev server PIDs via in-memory registry, on-disk JSON under
+  `dirname(SESSION_WORK_ROOT)/children/`, and env markers
+  (`AI_UI_COMPARATOR_CHILD=dev-server`)
+
+Automatic cleanup kills only verified tagged children (disk record + env marker,
+then env marker scan). It does not sweep ports blindly. Orphans are reaped on API
+startup, graceful shutdown, and `ai-ui-comparator stop`.
 
 ### Session Lifecycle
 
@@ -157,17 +168,19 @@ React app with:
 
 1. Check `sessions.error` in DB
 2. Check session `status` and `error` for the failure point
-3. Look at `server/tmp/{provider}-{model}/` for generated code
+3. Look under `SESSION_WORK_ROOT` for the session project directory
 
 ## File Structure Summary
 
 ```
 ├── server/              # Express API + pi-agent orchestration
 │   ├── src/
-│   │   ├── index.ts     # API endpoints
-│   │   ├── utils.ts     # Project setup, dev server mgmt
+│   │   ├── index.ts     # API endpoints + startup/shutdown lifecycle
+│   │   ├── child-process-tracker.ts  # Durable session Vite child tracking
+│   │   ├── dev-server-registry.ts
 │   │   └── data/        # DB schema + access layer
-│   └── tmp/             # Generated projects (gitignored)
+├── scripts/
+│   └── ai-ui-comparator # Linux CLI: start/stop/status + child cleanup
 ├── starters/            # Project templates copied into session dirs
 ├── web-ui/              # React frontend
 └── docker-compose.yml   # Local dev services

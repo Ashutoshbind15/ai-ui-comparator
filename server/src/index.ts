@@ -4,6 +4,10 @@ import cors from "cors";
 import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import { killAllAgentWorkers } from "./agent/agent-runner";
 import { validateSessionWorkRootAtStartup } from "./session-paths";
+import {
+  reapOrphanedSessionDevServers,
+  stopAllDevServers,
+} from "./dev-server-registry";
 import infoRoutes from "./routes/info";
 import batchesRoutes from "./routes/batches";
 import sessionsRoutes from "./routes/sessions";
@@ -55,17 +59,50 @@ if (!process.env.OPENROUTER_API_KEY?.trim()) {
   }
 }
 
-function shutdown(signal: string) {
-  console.log(`[server] ${signal} received; stopping agent workers`);
-  killAllAgentWorkers();
+let shuttingDown = false;
+
+async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  console.log(`[server] ${signal} received; stopping dev servers and agent workers`);
+
+  const timeout = new Promise<void>((resolve) => {
+    setTimeout(() => {
+      console.warn("[server] Shutdown timed out after 8s; forcing exit");
+      resolve();
+    }, 8000);
+  });
+
+  await Promise.race([
+    (async () => {
+      await stopAllDevServers();
+      killAllAgentWorkers();
+    })(),
+    timeout,
+  ]);
+
   process.exit(0);
 }
 
-process.once("SIGTERM", () => shutdown("SIGTERM"));
-process.once("SIGINT", () => shutdown("SIGINT"));
+process.once("SIGTERM", () => {
+  void shutdown("SIGTERM");
+});
+process.once("SIGINT", () => {
+  void shutdown("SIGINT");
+});
 
-const port = Number(process.env.API_PORT) || 3000;
+async function main(): Promise<void> {
+  await reapOrphanedSessionDevServers();
 
-app.listen(port, () => {
-  console.log(`Server is running on port ${port}`);
+  const port = Number(process.env.API_PORT) || 3000;
+
+  app.listen(port, () => {
+    console.log(`Server is running on port ${port}`);
+  });
+}
+
+main().catch((err) => {
+  console.error("[server] Failed to start:", err);
+  process.exit(1);
 });
