@@ -49,6 +49,7 @@ function buildWorkerEnv(): NodeJS.ProcessEnv {
     NODE_ENV: process.env.NODE_ENV,
     OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
     SESSION_WORK_ROOT: process.env.SESSION_WORK_ROOT,
+    NODE_USE_ENV_PROXY: "1",
   };
 }
 
