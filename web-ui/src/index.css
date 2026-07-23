@@ -142,3 +142,95 @@
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
+
+/* Session comparison workspace */
+.runs-scroll-area {
+  scroll-snap-type: y proximity;
+}
+
+.comparison-grid {
+  display: grid;
+}
+
+.comparison-grid[data-mode="compare"] {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(min(22rem, calc(100vw - 2rem)), 1fr);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  padding-bottom: 0.25rem;
+}
+
+.comparison-grid[data-mode="grid"],
+.comparison-grid[data-mode="stack"],
+.comparison-grid--expanded {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.comparison-grid--expanded {
+  grid-auto-flow: row !important;
+  overflow-x: visible !important;
+}
+
+.comparison-card__preview {
+  height: clamp(24rem, calc(100dvh - 18rem), 52rem);
+}
+
+.comparison-grid[data-mode="stack"] .comparison-card,
+.comparison-grid--expanded .comparison-card {
+  height: clamp(30rem, calc(100dvh - 14.5rem), 72rem);
+  scroll-margin-top: 3.5rem;
+  scroll-snap-align: start;
+}
+
+.comparison-grid[data-mode="stack"] .comparison-card__preview,
+.comparison-grid--expanded .comparison-card__preview {
+  height: auto;
+}
+
+@media (min-width: 48rem) {
+  .comparison-grid[data-mode="grid"]:is(
+      [data-columns="2"],
+      [data-columns="3"],
+      [data-columns="4"],
+      [data-columns="5"],
+      [data-columns="6"]
+    ) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 70rem) {
+  .comparison-grid[data-mode="grid"]:is(
+      [data-columns="3"],
+      [data-columns="4"],
+      [data-columns="5"],
+      [data-columns="6"]
+    ) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 92.5rem) {
+  .comparison-grid[data-mode="grid"]:is(
+      [data-columns="4"],
+      [data-columns="5"],
+      [data-columns="6"]
+    ) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 115rem) {
+  .comparison-grid[data-mode="grid"]:is(
+      [data-columns="5"],
+      [data-columns="6"]
+    ) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 137.5rem) {
+  .comparison-grid[data-mode="grid"][data-columns="6"] {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}

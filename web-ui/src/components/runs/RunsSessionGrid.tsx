@@ -1,4 +1,7 @@
 import type { Session } from "@/hooks/queries";
+import { useComparisonLayout } from "@/hooks/useComparisonLayout";
+import { cn } from "@/lib/utils";
+import { ComparisonLayoutControls } from "./ComparisonLayoutControls";
 import { SessionCard } from "./SessionCard";
 
 export type RunsSessionGridProps = {
@@ -23,27 +26,43 @@ export function RunsSessionGrid({
   onRequestDeleteSession,
   isDeletePending,
 }: RunsSessionGridProps) {
-  return (
-    <div
-      className={`grid gap-4 min-h-full ${
-        expandedSessionId ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2"
-      } transition-all duration-300`}
-    >
-      {sessions.map((session) => {
-        if (expandedSessionId && expandedSessionId !== session.id) return null;
+  const { mode, columns, setMode, setColumns } = useComparisonLayout();
+  const visibleSessions = expandedSessionId
+    ? sessions.filter((session) => session.id === expandedSessionId)
+    : sessions;
 
-        return (
+  return (
+    <section className="flex min-h-full min-w-0 flex-col gap-3">
+      <ComparisonLayoutControls
+        mode={mode}
+        columns={columns}
+        sessionCount={sessions.length}
+        onModeChange={setMode}
+        onColumnsChange={setColumns}
+      />
+
+      <div
+        className={cn(
+          "comparison-grid min-w-0 flex-1 gap-4",
+          expandedSessionId && "comparison-grid--expanded",
+        )}
+        data-mode={mode}
+        data-columns={columns}
+        data-expanded={expandedSessionId ? "true" : "false"}
+      >
+        {visibleSessions.map((session) => (
           <SessionCard
             key={session.id}
             session={session}
             expanded={expandedSessionId === session.id}
+            layoutMode={mode}
             onExpand={() => onToggleExpand(session.id)}
             showBatchName={showBatchName}
             onRequestDeleteSession={onRequestDeleteSession}
             isDeletePending={isDeletePending}
           />
-        );
-      })}
-    </div>
+        ))}
+      </div>
+    </section>
   );
 }

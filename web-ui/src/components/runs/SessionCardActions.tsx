@@ -62,16 +62,18 @@ export function SessionCardActions({
         <Button
           variant="default"
           size="sm"
-          className="h-7 gap-1"
+          className="h-7 gap-1 px-2"
           onClick={onRun}
           disabled={runPending}
+          aria-label="Run session"
+          title="Run session"
         >
           {runPending ? (
             <Loader2 className="w-3 h-3 animate-spin" />
           ) : (
             <Play className="w-3 h-3" />
           )}
-          Run
+          <span className="hidden sm:inline">Run</span>
         </Button>
       )}
 
@@ -79,16 +81,18 @@ export function SessionCardActions({
         <Button
           variant="outline"
           size="sm"
-          className="h-7 gap-1"
+          className="h-7 gap-1 px-2"
           onClick={onStartDev}
           disabled={startDevPending}
+          aria-label="Start dev server"
+          title="Start dev server"
         >
           {startDevPending ? (
             <Loader2 className="w-3 h-3 animate-spin" />
           ) : (
             <Play className="w-3 h-3" />
           )}
-          Start Dev
+          <span className="hidden sm:inline">Start Dev</span>
         </Button>
       )}
 
@@ -96,22 +100,29 @@ export function SessionCardActions({
         <Button
           variant="destructive"
           size="sm"
-          className="h-7 gap-1"
+          className="h-7 gap-1 px-2"
           onClick={onStopDev}
           disabled={stopDevPending}
+          aria-label="Stop dev server"
+          title="Stop dev server"
         >
           {stopDevPending ? (
             <Loader2 className="w-3 h-3 animate-spin" />
           ) : (
             <Square className="w-3 h-3" />
           )}
-          Stop
+          <span className="hidden sm:inline">Stop</span>
         </Button>
       )}
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" className="h-7 w-7">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="h-7 w-7"
+            aria-label="More session actions"
+          >
             <MoreVertical className="w-4 h-4" />
           </Button>
         </DropdownMenuTrigger>

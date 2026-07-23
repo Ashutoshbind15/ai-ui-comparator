@@ -33,7 +33,7 @@ export function BatchSelector({
             : navigate(`/runs/${parseInt(value, 10)}`)
         }
       >
-        <SelectTrigger className="w-[220px]">
+        <SelectTrigger className="w-[60vw] max-w-[220px] sm:w-[220px]">
           <SelectValue placeholder="Select a batch..." />
         </SelectTrigger>
         <SelectContent>

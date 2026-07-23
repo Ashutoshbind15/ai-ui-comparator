@@ -34,7 +34,7 @@ export default function Runs() {
   };
 
   return (
-    <div className="flex-1 p-4 overflow-y-auto min-h-0">
+    <div className="runs-scroll-area min-h-0 flex-1 overflow-y-auto p-2 sm:p-4">
       {sessionsToShow.length === 0 ? (
         <RunsEmptyState hasBatches={!!batches && batches.length > 0} />
       ) : (

@@ -50,7 +50,9 @@ export default function RunsLayout() {
     }
     runBatch.mutate(batchId, {
       onSuccess: (data) => {
-        const started = data.results.filter((r) => r.status === "started").length;
+        const started = data.results.filter(
+          (r) => r.status === "started",
+        ).length;
         const failed = data.results.filter((r) => r.status === "failed").length;
         const parts: string[] = [];
         if (started > 0) parts.push(`Started ${started}`);
@@ -120,7 +122,7 @@ export default function RunsLayout() {
   };
 
   return (
-    <div className="h-[calc(100vh-57px)] flex flex-col overflow-hidden">
+    <div className="flex h-[calc(100dvh-57px)] flex-col overflow-hidden">
       <RunsHeader
         batches={batches}
         selectedBatchId={batchId}

@@ -48,8 +48,8 @@ export function RunsHeader({
 
   return (
     <>
-      <div className="flex items-center justify-between px-4 py-2 bg-background/80 backdrop-blur-lg z-10 gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="z-10 flex flex-wrap items-center justify-between gap-2 bg-background/80 px-2 py-2 backdrop-blur-lg sm:px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           {batches && batches.length > 0 && (
             <BatchSelector
               batches={batches}
@@ -134,7 +134,10 @@ export function RunsHeader({
           )}
 
           {batchKindLabel && (
-            <Badge variant="outline" className="text-[10px] uppercase tracking-wide">
+            <Badge
+              variant="outline"
+              className="hidden text-[10px] uppercase tracking-wide lg:inline-flex"
+            >
               {batchKindLabel}
             </Badge>
           )}

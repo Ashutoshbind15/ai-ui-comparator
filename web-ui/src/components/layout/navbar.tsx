@@ -7,22 +7,22 @@ const Navbar = () => {
   const currentPath = location.pathname;
 
   const navItems = [
-    { path: "/", label: "Home" },
-    { path: "/requests", label: "New Evaluation" },
-    { path: "/runs", label: "Results" },
-    { path: "/devtools", label: "Ports" },
+    { path: "/", label: "Home", compactLabel: "Home" },
+    { path: "/requests", label: "New Evaluation", compactLabel: "New" },
+    { path: "/runs", label: "Results", compactLabel: "Results" },
+    { path: "/devtools", label: "Ports", compactLabel: "Ports" },
   ];
 
   return (
     <header className="sticky top-0 z-50 w-full border-b bg-background/80 backdrop-blur-lg">
-      <div className="mx-auto flex h-14 items-center px-6 max-w-screen-2xl">
+      <div className="mx-auto flex h-14 max-w-screen-2xl items-center px-2 sm:px-6">
         <Link
           to="/"
-          className="mr-8 text-sm font-bold tracking-tight text-primary"
+          className="mr-8 hidden text-sm font-bold tracking-tight text-primary sm:block"
         >
           AI UI Comparator
         </Link>
-        <nav className="flex items-center gap-1">
+        <nav className="flex min-w-0 items-center gap-0.5 sm:gap-1">
           {navItems.map((item) => {
             const active =
               item.path === "/runs"
@@ -33,13 +33,14 @@ const Navbar = () => {
                 key={item.path}
                 to={item.path}
                 className={cn(
-                  "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                  "rounded-md px-2 py-1.5 text-sm font-medium transition-colors sm:px-3",
                   active
                     ? "bg-accent text-accent-foreground"
                     : "text-muted-foreground hover:text-foreground hover:bg-accent/50",
                 )}
               >
-                {item.label}
+                <span className="sm:hidden">{item.compactLabel}</span>
+                <span className="hidden sm:inline">{item.label}</span>
               </Link>
             );
           })}

@@ -17,26 +17,41 @@ export type SessionCardMetaProps = {
 /**
  * Identity + status chips for the card header (separate from action buttons).
  */
-export function SessionCardMeta({ session, showBatchName }: SessionCardMetaProps) {
+export function SessionCardMeta({
+  session,
+  showBatchName,
+}: SessionCardMetaProps) {
   return (
-    <div className="flex items-center gap-2 flex-wrap">
-      <div className="flex flex-col">
-        <div className="font-medium text-sm">
+    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      <div className="flex min-w-0 flex-col">
+        <div
+          className="truncate text-sm font-medium"
+          title={`${session.providerId}/${session.modelId}`}
+        >
           {session.providerId}/{session.modelId}
         </div>
         {showBatchName && session.batchName && (
-          <span className="text-xs text-muted-foreground font-normal">
+          <span
+            className="truncate text-xs font-normal text-muted-foreground"
+            title={session.batchName}
+          >
             {session.batchName}
           </span>
         )}
       </div>
       <Popover>
         <PopoverTrigger asChild>
-          <button className="text-muted-foreground hover:text-foreground transition-colors flex items-center justify-center h-6 w-6 rounded-md hover:bg-muted">
+          <button
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            aria-label="Session details"
+          >
             <Info className="w-4 h-4" />
           </button>
         </PopoverTrigger>
-        <PopoverContent className="w-auto p-3 flex flex-col gap-3" align="start">
+        <PopoverContent
+          className="w-auto p-3 flex flex-col gap-3"
+          align="start"
+        >
           <div className="flex items-center justify-between gap-6">
             <span className="text-sm text-muted-foreground">Prompt</span>
             <Badge variant="outline" className="max-w-[220px] truncate">
@@ -58,7 +73,9 @@ export function SessionCardMeta({ session, showBatchName }: SessionCardMetaProps
             </div>
           )}
           <div className="flex items-center justify-between gap-6">
-            <span className="text-sm text-muted-foreground">Session Status</span>
+            <span className="text-sm text-muted-foreground">
+              Session Status
+            </span>
             <SessionStatusBadge status={session.status} />
           </div>
           <div className="flex items-center justify-between gap-6">
